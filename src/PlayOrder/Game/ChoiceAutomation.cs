@@ -434,6 +434,19 @@ public sealed class ChoiceAutomation
 
     private Control? FindActiveScreen()
     {
+        // Scene-tree fallback first: in combat the pile screen can exist under the room
+        // overlay while ActiveScreenContext still reports the normal hand.
+        try
+        {
+            if (Engine.GetMainLoop() is SceneTree rootTree)
+            {
+                var named = rootTree.Root.FindChild("CombatPileCardSelectScreen", true, false) as Control
+                    ?? rootTree.Root.FindChild("ChooseACardSelectionScreen", true, false) as Control;
+                if (named != null) return named;
+            }
+        }
+        catch { }
+
         try
         {
             var screen = ActiveScreenContext.Instance?.GetCurrentScreen();
