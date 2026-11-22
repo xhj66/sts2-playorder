@@ -498,6 +498,16 @@ public sealed class ChoiceAutomation
         }
         catch { }
 
+        try
+        {
+            if (NativeChoiceCapture.CombatPilePending &&
+                NOverlayStack.Instance?.Peek() is NCombatPileCardSelectScreen pileScreen)
+            {
+                return pileScreen;
+            }
+        }
+        catch { }
+
         var overlays = NOverlayStack.Instance;
         if (overlays != null)
         {

@@ -83,6 +83,7 @@ public sealed class PlayOrderRoot : CanvasLayer
         _config = config;
         _store = store;
         GameThread.Initialize();
+        NativeChoiceCapture.Install();
         _choice = new ChoiceAutomation(config);
         _engine = new ExecutionEngine(this, config, _choice);
         Layer = 100;
@@ -297,6 +298,7 @@ public sealed class PlayOrderRoot : CanvasLayer
         }
     }
 }
+
 
 
 
