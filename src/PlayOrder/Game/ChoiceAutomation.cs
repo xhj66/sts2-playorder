@@ -449,7 +449,6 @@ public sealed class ChoiceAutomation
                     return currentHand;
                 }
             }
-            }
         }
         catch { }
 
