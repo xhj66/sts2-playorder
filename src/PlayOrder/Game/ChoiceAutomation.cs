@@ -38,6 +38,7 @@ public sealed class ChoiceAutomation
     private ulong _handConfirmAt;
     private bool _handChecked;
     private ulong _lastHandDumpMsec;
+    private ulong _lastDisposedLogMsec;
     private ulong _handReadyAt;
     private string _lastHandDumpSig = "";
     private ulong _handLastClickMsec;
@@ -168,13 +169,37 @@ public sealed class ChoiceAutomation
         {
             if (_handRef != null && _handScreenId != 0)
             {
-                TickHand(_handRef, _handScreenId);
+                if (IsLiveHand(_handRef))
+                {
+                    TickHand(_handRef, _handScreenId);
+                }
+                else
+                {
+                    _handRef = null;
+                    _handScreenId = 0;
+                    _handSelectedAt = 0;
+                }
             }
             TickUi();
         }
         catch (Exception ex)
         {
-            SetError("多人预选点选异常：" + ex.Message);
+            if (ex.Message.Contains("disposed", StringComparison.OrdinalIgnoreCase))
+            {
+                _handRef = null;
+                _handScreenId = 0;
+                _handSelectedAt = 0;
+                _handConfirmAt = 0;
+                if (Time.GetTicksMsec() - _lastDisposedLogMsec > 3000)
+                {
+                    _lastDisposedLogMsec = Time.GetTicksMsec();
+                    Log.Warn("手牌节点已释放，清除缓存。");
+                }
+            }
+            else
+            {
+                SetError("多人预选点选异常：" + ex.Message);
+            }
         }
     }
 
@@ -362,13 +387,63 @@ public sealed class ChoiceAutomation
         Log.Info(LastStatus);
     }
 
+    private static bool IsLiveHand(NPlayerHand? hand)
+    {
+        if (hand == null) return false;
+        try
+        {
+            return GodotObject.IsInstanceValid(hand) && hand.IsInsideTree();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static NPlayerHand? GetLiveHand()
+    {
+        try
+        {
+            var hand = NPlayerHand.Instance;
+            if (IsLiveHand(hand)) return hand;
+        }
+        catch { }
+
+        try
+        {
+            var hand = NCombatRoom.Instance?.Ui.Hand;
+            if (IsLiveHand(hand)) return hand;
+        }
+        catch { }
+
+        try
+        {
+            if (Engine.GetMainLoop() is SceneTree tree)
+            {
+                return tree.Root.FindChildren("*", "NPlayerHand", true, false)
+                    .OfType<NPlayerHand>()
+                    .FirstOrDefault(IsLiveHand);
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
     private Control? FindActiveScreen()
     {
-        var hand = NPlayerHand.Instance ?? NCombatRoom.Instance?.Ui.Hand;
+        var hand = GetLiveHand();
         if (hand != null)
         {
-            var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as Control;
-            if (hand.IsInCardSelection || confirm is { Visible: true }) return hand;
+            try
+            {
+                var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as Control;
+                if (hand.IsInCardSelection || confirm is { Visible: true }) return hand;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         var overlays = NOverlayStack.Instance;
@@ -567,6 +642,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
