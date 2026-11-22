@@ -489,12 +489,12 @@ public sealed class ChoiceAutomation
         if (_handReadyAt == 0)
         {
             _handReadyAt = Time.GetTicksMsec();
-            _handLastClickMsec = _handReadyAt + 500;
+            _handLastClickMsec = _handReadyAt + 150;
             Log.Info($"手牌就绪: max={maxSelect} task={taskStatus} 等待界面稳定");
         }
 
         var now = Time.GetTicksMsec();
-        if (now - _handLastClickMsec < 250) return;
+        if (now - _handLastClickMsec < 120) return;
 
         if (_pending.Count > 0)
         {
@@ -532,7 +532,7 @@ public sealed class ChoiceAutomation
             return;
         }
 
-        if (_handSelectedAt == 0 || now - _handSelectedAt < 500) return;
+        if (_handSelectedAt == 0 || now - _handSelectedAt < 200) return;
 
         // STS2MCP uses ForceClick on the real confirm button.
         if (_handConfirmAt == 0 &&
@@ -642,6 +642,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
