@@ -288,15 +288,9 @@ public sealed class ChoiceAutomation
 
         var id = control.GetInstanceId();
         if (_completedScreens.Contains(id)) return;
-        if (control is NPlayerHand)
+        if (control is NPlayerHand hand)
         {
-            // Hand selection automation is disabled until the native hand flow is fixed.
-            // Leave the screen to the player and clear solver choices so the action can finish.
-            if (_pending.Count > 0)
-            {
-                Log.Warn("手牌选择请手动点击卡牌并确认；已清除对应自动预选。");
-                _pending.Clear();
-            }
+            TickHand(hand, id);
             return;
         }
         var holders = FindHolders(control);
@@ -461,6 +455,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
