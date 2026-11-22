@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AssemblyName>PlayOrder</AssemblyName>
+    <RootNamespace>PlayOrder</RootNamespace>
+    <Sts2Dir Condition="'$(Sts2Dir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2Dir>
+    <NoWarn>$(NoWarn);MSB3277;CS1701;CS1702;CS8618</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile the Core sources into the mod assembly so the game only has to load one DLL. -->
+    <Compile Include="..\PlayOrder.Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <Reference Include="sts2">
+      <HintPath>$(Sts2Dir)\data_sts2_windows_x86_64\sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GodotSharp">
+      <HintPath>$(Sts2Dir)\data_sts2_windows_x86_64\GodotSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CopyToOut" AfterTargets="Build">
+    <MakeDir Directories="$(MSBuildProjectDirectory)\..\..\out\PlayOrder" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\out\PlayOrder" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\PlayOrder.json" DestinationFolder="$(MSBuildProjectDirectory)\..\..\out\PlayOrder" />
+  </Target>
+</Project>

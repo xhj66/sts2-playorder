@@ -1,0 +1,12 @@
+{
+  "id": "PlayOrder",
+  "name": "牌序执行器",
+  "author": "XER",
+  "description": "编辑出牌/用药/结束回合序列，按序执行，并支持从外部程序导入牌序。",
+  "version": "0.1.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": true,
+  "min_game_version": "0.113.1"
+}

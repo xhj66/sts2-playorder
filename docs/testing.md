@@ -1,0 +1,24 @@
+# 测试清单（v2）
+
+## 自动化
+
+```powershell
+$env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
+.\.dotnet-sdk\dotnet.exe run --project tests\PlayOrder.Core.Tests\PlayOrder.Core.Tests.csproj -c Release
+```
+
+预期 `31 passed, 0 failed`。
+
+## 手动
+
+1. 启动后 `logs\playorder.log` 有 `PlayOrder UI ready`；旧 v1 会被备份并生成空 v2。
+2. F6 面板：四栏、ItemList 点选卡片、Shift+点击步骤框选、创建循环。
+3. 循环头「编辑」：切换次数/条件、添加/删除条件、保存后循环摘要更新。
+4. 单人选牌：
+   - 有 `chooseCard`：按预选执行；
+   - 无预选且强制选牌：动作结束后停止并提示；
+   - 无可选选牌：静默跳过。
+5. 条件求值：循环头显示轮次；状态栏显示每个条件的当前值/真假。
+6. 君王之剑在抽/弃牌堆时伤害指标可读；消耗堆里的不读。
+7. 多人：预选 UI 点选；无预选暂停手动；预选卡不在选项 → 报错停止但保留 UI。
+8. F9 / 战斗结束 / 步骤失败：安全停止。

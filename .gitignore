@@ -1,0 +1,14 @@
+# build artifacts
+bin/
+obj/
+out/
+src/**/out/
+.tmp/
+.dotnet-home/
+.dotnet-sdk/
+.dotnet-sdk.zip
+.nuget-packages/
+
+# screenshots / local logs
+*.png
+*.log

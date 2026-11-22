@@ -1,0 +1,487 @@
+using Godot;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
+using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.TestSupport;
+using PlayOrder.Core;
+
+namespace PlayOrder.Game;
+
+/// <summary>
+/// Strict pre-selection automation.
+/// Singleplayer installs an ICardSelector that only ever returns explicitly armed cards;
+/// with no armed choice it returns nothing and records an error (the engine stops afterwards).
+/// Multiplayer never bypasses PlayerChoiceSynchronizer; it clicks pre-selected cards in the
+/// normal selection UI, and leaves the UI to the player when nothing was pre-selected.
+/// </summary>
+public sealed class ChoiceAutomation
+{
+    private readonly PlayOrderConfig _config;
+    private readonly PlanCardSelector _selector;
+
+    private readonly Queue<ChoiceSpec> _pending = new();
+    private IDisposable? _selectorScope;
+    private string? _error;
+
+    private ulong _lastScreenId;
+    private ulong _handConfirmScreen;
+    private ulong _lastHandConfirmMsec;
+    private ulong _lastActionMsec;
+    private readonly HashSet<ulong> _completedScreens = new();
+
+    public ChoiceAutomation(PlayOrderConfig config)
+    {
+        _config = config;
+        _selector = new PlanCardSelector(this);
+    }
+
+    public bool Active { get; private set; }
+    public string Mode { get; private set; } = "fuzzy";
+
+    public void SetMode(string mode) => Mode = string.Equals(mode, "exact", StringComparison.OrdinalIgnoreCase) ? "exact" : "fuzzy";
+    public string LastStatus { get; private set; } = "";
+    public int PendingCount => _pending.Count;
+
+    public void Start()
+    {
+        Active = true;
+        _pending.Clear();
+        _completedScreens.Clear();
+        _error = null;
+        LastStatus = "";
+    }
+
+    public void Stop()
+    {
+        Active = false;
+        _pending.Clear();
+        DetachSelector();
+    }
+
+    public void Arm(IEnumerable<ChoiceSpec>? choices)
+    {
+        if (choices == null) return;
+        foreach (var c in choices)
+        {
+            if (!string.IsNullOrWhiteSpace(c.Card)) _pending.Enqueue(c);
+        }
+    }
+
+    public void ClearPending() => _pending.Clear();
+
+    public bool TryTakeError(out string error)
+    {
+        if (string.IsNullOrEmpty(_error))
+        {
+            error = "";
+            return false;
+        }
+        error = _error;
+        _error = null;
+        return true;
+    }
+
+    private void SetError(string message)
+    {
+        _error = message;
+        LastStatus = message;
+        Log.Warn(message);
+    }
+
+    public void AttachSelector()
+    {
+        if (CombatAccess.IsMultiplayer) return;
+        try
+        {
+            var player = CombatAccess.LocalPlayer;
+            if (player == null) return;
+            var existing = RunManager.Instance.CardSelectorStack.GetSelector(player);
+            if (existing != null)
+            {
+                Log.Warn($"执行前已存在其他 selector：{existing.GetType().FullName}");
+            }
+            _selectorScope?.Dispose();
+            _selectorScope = RunManager.Instance.CardSelectorStack.PushSelector(player, _selector);
+            Log.Info("已安装严格预选 selector（单人）");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"安装预选 selector 失败：{ex.Message}");
+        }
+    }
+
+    public void DetachSelector()
+    {
+        try
+        {
+            _selectorScope?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"释放预选 selector 失败：{ex.Message}");
+        }
+        finally
+        {
+            _selectorScope = null;
+        }
+    }
+
+    public void OnFrame()
+    {
+        if (!Active) return;
+
+        try
+        {
+            TickUi();
+        }
+        catch (Exception ex)
+        {
+            SetError("多人预选点选异常：" + ex.Message);
+        }
+    }
+
+    // ---------------------------------------------------------------- strict selector
+
+    private IReadOnlyList<CardModel> Pick(IReadOnlyList<CardModel> options, int minSelect, int maxSelect)
+    {
+        Log.Info($"选牌请求 min={minSelect} max={maxSelect} pending={_pending.Count} options={string.Join(",", options.Select(c => c.Id.Entry))}");
+
+        if (_pending.Count == 0)
+        {
+            if (minSelect <= 0)
+            {
+                LastStatus = "没有预选，按可选处理：跳过";
+                Log.Info(LastStatus);
+                return Array.Empty<CardModel>();
+            }
+            SetError($"需要选 {minSelect} 张牌，但当前没有预选（请在牌序里加 chooseCard）。");
+            return Array.Empty<CardModel>();
+        }
+
+        var picked = new List<CardModel>();
+        var limit = maxSelect > 0 ? maxSelect : minSelect;
+        while (picked.Count < limit && _pending.Count > 0)
+        {
+            var spec = _pending.Dequeue();
+            var card = FindOption(options, spec);
+            if (card == null)
+            {
+                var want = string.Equals(Mode, "exact", StringComparison.OrdinalIgnoreCase)
+                    ? $"uid={spec.Uid} +{(spec.UpgradeLevel ?? 0)}"
+                    : spec.Card ?? $"uid={spec.Uid}";
+                SetError($"{(string.Equals(Mode, "exact", StringComparison.OrdinalIgnoreCase) ? "精准" : "模糊")}选牌失败：预选「{want}」不在本次选项里。可选：{string.Join("；", options.Select(DescribeOption))}");
+                return Array.Empty<CardModel>();
+            }
+            picked.Add(card);
+        }
+
+        if (picked.Count < minSelect)
+        {
+            SetError($"需要选 {minSelect} 张牌，但只预选了 {picked.Count} 张。");
+            return Array.Empty<CardModel>();
+        }
+
+        LastStatus = "预选：" + string.Join(" / ", picked.Select(c => c.Title));
+        Log.Info(LastStatus + " [" + string.Join(",", picked.Select(c => c.Id.Entry)) + "]");
+        return picked;
+    }
+
+    private CardModel? FindOption(IReadOnlyList<CardModel> options, ChoiceSpec spec)
+    {
+        if (string.Equals(Mode, "exact", StringComparison.OrdinalIgnoreCase))
+        {
+            var level = spec.UpgradeLevel ?? 0;
+            if (spec.Uid.HasValue)
+            {
+                return options.FirstOrDefault(c =>
+                    CardResolver.GetUid(c) == spec.Uid.Value &&
+                    c.CurrentUpgradeLevel == level &&
+                    (string.IsNullOrWhiteSpace(spec.Card) || Match(c, spec.Card!)));
+            }
+            var candidates = options.Where(c =>
+                c.CurrentUpgradeLevel == level &&
+                (string.IsNullOrWhiteSpace(spec.Card) || Match(c, spec.Card!)) &&
+                (string.IsNullOrWhiteSpace(spec.StateKey) || SolverStateKey.Matches(c, spec.StateKey, out _))).ToList();
+            if (candidates.Count == 0)
+            {
+                if (!spec.FromSolver && string.IsNullOrWhiteSpace(spec.StateKey)) return null;
+                var relaxed = options.Where(c =>
+                    c.CurrentUpgradeLevel == level &&
+                    (string.IsNullOrWhiteSpace(spec.Card) || Match(c, spec.Card!))).ToList();
+                var fallback = relaxed.Count > 0 ? relaxed[0] : options.FirstOrDefault();
+                if (fallback != null) Log.Warn($"求解器预选「{spec.Card}」不在本次选项，回退 {fallback.Id.Entry}，请检查路线是否已偏离。");
+                return fallback;
+            }
+            var occurrence = spec.Occurrence ?? (candidates.Count == 1 ? 0 : (int?)null);
+            if (occurrence is >= 0 && occurrence < candidates.Count) return candidates[occurrence.Value];
+            if (candidates.Count == 1) return candidates[0];
+            return null;
+        }
+
+        if (spec.Uid.HasValue)
+        {
+            var byUid = options.FirstOrDefault(c => CardResolver.GetUid(c) == spec.Uid.Value);
+            if (byUid != null) return byUid;
+        }
+        return string.IsNullOrWhiteSpace(spec.Card)
+            ? null
+            : options.FirstOrDefault(c => Match(c, spec.Card!));
+    }
+
+    private static string DescribeOption(CardModel card)
+        => $"uid={CardResolver.GetUid(card)} {card.Id.Entry} +{card.CurrentUpgradeLevel}";
+
+    private static bool Match(CardModel card, string key)
+    {
+        var k = key.Trim();
+        return string.Equals(card.Id.Entry, k, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(card.Title, k, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class PlanCardSelector : ICardSelector
+    {
+        private readonly ChoiceAutomation _owner;
+        public PlanCardSelector(ChoiceAutomation owner) => _owner = owner;
+
+        public Task<IEnumerable<CardModel>> GetSelectedCards(IEnumerable<CardModel> options, int minSelect, int maxSelect)
+        {
+            return Task.FromResult<IEnumerable<CardModel>>(_owner.Pick(options.ToList(), minSelect, maxSelect));
+        }
+
+        public CardRewardSelection GetSelectedCardReward(
+            IReadOnlyList<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult> options,
+            IReadOnlyList<MegaCrit.Sts2.Core.Entities.CardRewardAlternatives.CardRewardAlternative> alternatives)
+        {
+            return new CardRewardSelection
+            {
+                card = options.Count > 0 ? options[0].Card : null,
+                alternative = null,
+            };
+        }
+    }
+
+    // ---------------------------------------------------------------- multiplayer UI backend
+
+    private void TickUi()
+    {
+        if (_pending.Count == 0) return; // no pre-selection: leave the UI to the player
+
+        var control = FindActiveScreen();
+        if (control == null) return;
+
+        var id = control.GetInstanceId();
+        if (_completedScreens.Contains(id)) return;
+        if (control is NPlayerHand)
+        {
+            // Native hand selection automation is not reliable yet. Hand over to the player and
+            // clear the pending queue so the action can finish after a manual selection.
+            if (_pending.Count > 0)
+            {
+                Log.Warn("手牌选择暂不支持自动，请手动选择；已清除对应预选。");
+                _pending.Clear();
+            }
+            return;
+        }
+        if (id == _lastScreenId && Time.GetTicksMsec() - _lastActionMsec < 500) return;
+
+        var holders = FindHolders(control);
+        if (holders.Count == 0) return;
+
+        var chosen = PickFromHolders(holders);
+        if (chosen.Count == 0)
+        {
+            SetError($"预选的「{_pending.Peek().Card}」不在当前选牌界面里。");
+            return;
+        }
+
+        _lastScreenId = id;
+        _lastActionMsec = Time.GetTicksMsec();
+
+        if (control is NChooseACardSelectionScreen && chosen.Count >= 1)
+        {
+            control.Call("SelectHolder", chosen[0]);
+            _pending.Dequeue();
+            _completedScreens.Add(id);
+            LastStatus = "预选：" + chosen[0].CardModel?.Title;
+            Log.Info(LastStatus);
+            return;
+        }
+
+        var grid = control.FindChildren("*", "NCardGrid", true, false).OfType<NCardGrid>().FirstOrDefault();
+        if (grid == null) return;
+
+        foreach (var holder in chosen)
+        {
+            grid.EmitSignal("HolderPressed", holder);
+            if (_pending.Count > 0) _pending.Dequeue();
+        }
+
+        var confirm = control.FindChild("Confirm", true, false);
+        confirm?.EmitSignal("Released", confirm);
+
+        _completedScreens.Add(id);
+        LastStatus = "预选：" + string.Join(" / ", chosen.Select(h => h.CardModel?.Title));
+        Log.Info(LastStatus);
+    }
+
+    private Control? FindActiveScreen()
+    {
+        var hand = NPlayerHand.Instance;
+        if (hand != null)
+        {
+            var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as Control;
+            if (hand.IsInCardSelection || confirm is { Visible: true }) return hand;
+        }
+
+        var overlays = NOverlayStack.Instance;
+        if (overlays == null) return null;
+
+        var children = overlays.GetChildren();
+        for (var i = children.Count - 1; i >= 0; i--)
+        {
+            if (children[i] is Control { Visible: true } control && control is ICardSelectionScreen)
+            {
+                return control;
+            }
+        }
+        return null;
+    }
+
+    private void TickHand(NPlayerHand hand, ulong id)
+    {
+        if (_pending.Count == 0) return;
+
+        var options = hand.ActiveHolders
+            .Select(h => h.CardModel)
+            .Where(c => c != null)
+            .Cast<CardModel>()
+            .ToList();
+        if (options.Count == 0) return;
+
+        var card = FindOption(options, _pending.Peek());
+        if (card == null)
+        {
+            SetError($"预选的「{_pending.Peek().Card}」不在当前手牌选择界面里。");
+            return;
+        }
+        var holder = hand.GetCardHolder(card);
+        if (holder == null) return;
+        ClickControl(holder);
+        Log.Info("手牌预选点击：" + card.Id.Entry);
+        _pending.Dequeue();
+        _lastScreenId = id;
+        _lastActionMsec = Time.GetTicksMsec();
+        Log.Info("手牌预选：" + card.Title);
+        if (!hand.IsInCardSelection) _completedScreens.Add(id);
+    }
+
+    private void ClickControl(Control control)
+    {
+        if (!control.IsInsideTree() || !control.IsVisibleInTree()) return;
+        var pos = control.GetGlobalRect().GetCenter();
+        var viewport = control.GetViewport();
+        var down = new InputEventMouseButton
+        {
+            ButtonIndex = MouseButton.Left,
+            Pressed = true,
+            Position = pos,
+            GlobalPosition = pos,
+        };
+        var up = new InputEventMouseButton
+        {
+            ButtonIndex = MouseButton.Left,
+            Pressed = false,
+            Position = pos,
+            GlobalPosition = pos,
+        };
+        Input.WarpMouse(pos);
+        viewport.PushInput(down);
+        viewport.PushInput(up);
+    }
+    private void TryConfirmHand(NPlayerHand hand, ulong id)
+    {
+        if (hand.GetNode("%SelectModeConfirmButton") is not NConfirmButton confirm)
+        {
+            if (!hand.IsInCardSelection) _completedScreens.Add(id);
+            return;
+        }
+        var now = Time.GetTicksMsec();
+        if (now - _lastHandConfirmMsec < 300) return;
+        _lastHandConfirmMsec = now;
+        Log.Info("手牌预选点击确认");
+        ClickControl(confirm);
+    }
+
+    private static List<NGridCardHolder> FindHolders(Control screen)
+    {
+        return screen.FindChildren("*", "NGridCardHolder", true, false)
+            .OfType<NGridCardHolder>()
+            .ToList();
+    }
+
+    private bool MatchesSpec(CardModel card, ChoiceSpec spec)
+    {
+        if (string.Equals(Mode, "exact", StringComparison.OrdinalIgnoreCase))
+        {
+            if (spec.Uid.HasValue)
+            {
+                return CardResolver.GetUid(card) == spec.Uid.Value &&
+                       card.CurrentUpgradeLevel == (spec.UpgradeLevel ?? 0);
+            }
+            if (card.CurrentUpgradeLevel != (spec.UpgradeLevel ?? 0)) return false;
+            if (!string.IsNullOrWhiteSpace(spec.StateKey) && !SolverStateKey.Matches(card, spec.StateKey, out _)) return false;
+            if (!string.IsNullOrWhiteSpace(spec.Card) && !Match(card, spec.Card!)) return false;
+            return true;
+        }
+        if (spec.Uid.HasValue && CardResolver.GetUid(card) == spec.Uid.Value) return true;
+        return !string.IsNullOrWhiteSpace(spec.Card) && Match(card, spec.Card!);
+    }
+
+    private List<NGridCardHolder> PickFromHolders(List<NGridCardHolder> holders)
+    {
+        var result = new List<NGridCardHolder>();
+        var copy = holders.ToList();
+
+        foreach (var pending in _pending.ToList())
+        {
+            var holder = copy.FirstOrDefault(h => h.CardModel != null && MatchesSpec(h.CardModel, pending));
+            if (holder == null) continue;
+            result.Add(holder);
+            copy.Remove(holder);
+        }
+
+        return result;
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
