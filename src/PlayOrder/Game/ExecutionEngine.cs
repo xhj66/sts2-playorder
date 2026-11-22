@@ -1,5 +1,6 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
@@ -562,14 +563,14 @@ public sealed class ExecutionEngine
                 token.ThrowIfCancellationRequested();
                 await Frame(token);
             }
-            if (!executor.IsRunning)
+            if (!executor.IsRunning && !_choice.IsSurfaceOpen)
             {
                 throw new TimeoutException($"动作没有开始执行（sync={SafeSyncState()}）。");
             }
         }
 
         var deadline = NowMs() + _config.ActionTimeoutSec * 1000L;
-        while (executor.IsRunning)
+        while (executor.IsRunning || _choice.IsSurfaceOpen)
         {
             token.ThrowIfCancellationRequested();
             if (!CombatManager.Instance.IsInProgress) return;
@@ -662,6 +663,9 @@ public sealed class ExecutionEngine
         Changed?.Invoke();
     }
 }
+
+
+
 
 
 

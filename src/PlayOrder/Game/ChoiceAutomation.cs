@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 using PlayOrder.Core;
@@ -31,8 +32,8 @@ public sealed class ChoiceAutomation
     private string? _error;
 
     private ulong _lastScreenId;
-    private ulong _handConfirmScreen;
-    private ulong _lastHandConfirmMsec;
+    private ulong _handScreenId;
+    private ulong _handLastClickMsec;
     private ulong _lastActionMsec;
     private readonly HashSet<ulong> _completedScreens = new();
 
@@ -48,6 +49,7 @@ public sealed class ChoiceAutomation
     public void SetMode(string mode) => Mode = string.Equals(mode, "exact", StringComparison.OrdinalIgnoreCase) ? "exact" : "fuzzy";
     public string LastStatus { get; private set; } = "";
     public int PendingCount => _pending.Count;
+    public bool IsSurfaceOpen => FindActiveScreen() != null;
 
     public void Start()
     {
@@ -274,23 +276,29 @@ public sealed class ChoiceAutomation
         if (_pending.Count == 0) return; // no pre-selection: leave the UI to the player
 
         var control = FindActiveScreen();
-        if (control == null) return;
+        if (control == null)
+        {
+            if (_pending.Count > 0 && Time.GetTicksMsec() - _lastActionMsec > 1000)
+            {
+                _lastActionMsec = Time.GetTicksMsec();
+                Log.Info($"等待选牌界面（pending={_pending.Count}）");
+            }
+            return;
+        }
 
         var id = control.GetInstanceId();
         if (_completedScreens.Contains(id)) return;
         if (control is NPlayerHand)
         {
-            // Native hand selection automation is not reliable yet. Hand over to the player and
-            // clear the pending queue so the action can finish after a manual selection.
+            // Hand selection automation is disabled until the native hand flow is fixed.
+            // Leave the screen to the player and clear solver choices so the action can finish.
             if (_pending.Count > 0)
             {
-                Log.Warn("手牌选择暂不支持自动，请手动选择；已清除对应预选。");
+                Log.Warn("手牌选择请手动点击卡牌并确认；已清除对应自动预选。");
                 _pending.Clear();
             }
             return;
         }
-        if (id == _lastScreenId && Time.GetTicksMsec() - _lastActionMsec < 500) return;
-
         var holders = FindHolders(control);
         if (holders.Count == 0) return;
 
@@ -333,7 +341,7 @@ public sealed class ChoiceAutomation
 
     private Control? FindActiveScreen()
     {
-        var hand = NPlayerHand.Instance;
+        var hand = NPlayerHand.Instance ?? NCombatRoom.Instance?.Ui.Hand;
         if (hand != null)
         {
             var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as Control;
@@ -356,67 +364,60 @@ public sealed class ChoiceAutomation
 
     private void TickHand(NPlayerHand hand, ulong id)
     {
-        if (_pending.Count == 0) return;
-
-        var options = hand.ActiveHolders
-            .Select(h => h.CardModel)
-            .Where(c => c != null)
-            .Cast<CardModel>()
-            .ToList();
-        if (options.Count == 0) return;
-
-        var card = FindOption(options, _pending.Peek());
-        if (card == null)
+        if (id != _handScreenId)
         {
-            SetError($"预选的「{_pending.Peek().Card}」不在当前手牌选择界面里。");
+            _handScreenId = id;
+            _handLastClickMsec = 0;
+        }
+        var confirmNode = hand.GetNodeOrNull("%SelectModeConfirmButton");
+        if (!hand.IsInCardSelection && confirmNode == null)
+        {
+            _completedScreens.Add(id);
             return;
         }
-        var holder = hand.GetCardHolder(card);
-        if (holder == null) return;
-        ClickControl(holder);
-        Log.Info("手牌预选点击：" + card.Id.Entry);
-        _pending.Dequeue();
-        _lastScreenId = id;
-        _lastActionMsec = Time.GetTicksMsec();
-        Log.Info("手牌预选：" + card.Title);
-        if (!hand.IsInCardSelection) _completedScreens.Add(id);
-    }
 
-    private void ClickControl(Control control)
-    {
-        if (!control.IsInsideTree() || !control.IsVisibleInTree()) return;
-        var pos = control.GetGlobalRect().GetCenter();
-        var viewport = control.GetViewport();
-        var down = new InputEventMouseButton
-        {
-            ButtonIndex = MouseButton.Left,
-            Pressed = true,
-            Position = pos,
-            GlobalPosition = pos,
-        };
-        var up = new InputEventMouseButton
-        {
-            ButtonIndex = MouseButton.Left,
-            Pressed = false,
-            Position = pos,
-            GlobalPosition = pos,
-        };
-        Input.WarpMouse(pos);
-        viewport.PushInput(down);
-        viewport.PushInput(up);
-    }
-    private void TryConfirmHand(NPlayerHand hand, ulong id)
-    {
-        if (hand.GetNode("%SelectModeConfirmButton") is not NConfirmButton confirm)
-        {
-            if (!hand.IsInCardSelection) _completedScreens.Add(id);
-            return;
-        }
         var now = Time.GetTicksMsec();
-        if (now - _lastHandConfirmMsec < 300) return;
-        _lastHandConfirmMsec = now;
-        Log.Info("手牌预选点击确认");
-        ClickControl(confirm);
+        if (now - _handLastClickMsec < 250) return;
+
+        if (_pending.Count > 0)
+        {
+            var options = hand.ActiveHolders
+                .Select(h => h.CardModel)
+                .Where(c => c != null)
+                .Cast<CardModel>()
+                .ToList();
+            if (options.Count == 0) return;
+            var card = FindOption(options, _pending.Peek());
+            if (card == null)
+            {
+                SetError($"预选的「{_pending.Peek().Card}」不在当前手牌选择界面里。");
+                return;
+            }
+            var holder = hand.GetCardHolder(card);
+            if (holder == null)
+            {
+                Log.Warn($"手牌选择找不到 {card.Id.Entry} 的 holder");
+                return;
+            }
+            Log.Info($"手牌选择发 Pressed type={holder.GetType().Name}");
+            holder.EmitSignal(NCardHolder.SignalName.Pressed, holder);
+            _pending.Dequeue();
+            _handLastClickMsec = now;
+            Log.Info("手牌预选点击：" + card.Id.Entry);
+            return;
+        }
+
+        if (confirmNode is NConfirmButton confirm)
+        {
+            if (!confirm.IsEnabled)
+            {
+                Log.Info("手牌预选：确认按钮尚未启用");
+                return;
+            }
+            Log.Info("手牌预选：提交确认");
+            hand.Call("OnSelectModeConfirmButtonPressed", confirm);
+            _completedScreens.Add(id);
+        }
     }
 
     private static List<NGridCardHolder> FindHolders(Control screen)
@@ -460,6 +461,13 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
+
+
+
+
+
+
 
 
 

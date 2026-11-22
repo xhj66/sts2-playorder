@@ -46,8 +46,8 @@ public static class SolverStateKey
             if (eq > 0) fields[part[..eq]] = part[(eq + 1)..];
         }
 
-        if (fields.TryGetValue("energy", out var energy) && !MatchEnergy(energy, card.EnergyCost.CostsX, card.EnergyCost.Canonical, CardResolver.DisplayCost(card), out reason)) return false;
-        if (fields.TryGetValue("stars", out var stars) && !MatchPair(stars, card.HasStarCostX, card.BaseStarCost, out reason)) return false;
+        // energy/stars 可能记录临时减费/加费；同一张卡的 cardId/升级/occurrence 已足够，
+        // 不再用费用数值否决匹配，否则会大量误停。
         if (fields.TryGetValue("replay", out var replay) && !MatchIntPair(replay, card.BaseReplayCount, card.ExtraReplayThisTurn, out reason)) return false;
 
         // 求解器的 exhaust/sly/retain 布尔位是临时状态，和 keywords 里的固有词条并不一致
@@ -192,6 +192,7 @@ public static class SolverStateKey
     private static bool HasKeyword(CardModel card, string keyword)
         => card.Keywords.Any(k => string.Equals(k.ToString(), keyword, StringComparison.OrdinalIgnoreCase));
 }
+
 
 
 
