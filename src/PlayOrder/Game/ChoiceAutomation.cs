@@ -337,7 +337,23 @@ public sealed class ChoiceAutomation
             if (_pending.Count > 0 && Time.GetTicksMsec() - _lastActionMsec > 1000)
             {
                 _lastActionMsec = Time.GetTicksMsec();
-                Log.Info($"等待选牌界面（pending={_pending.Count}）");
+                var ctxType = "null";
+                var ctxVisible = "?";
+                try
+                {
+                    var ctx = ActiveScreenContext.Instance?.GetCurrentScreen();
+                    ctxType = ctx?.GetType().FullName ?? "null";
+                    ctxVisible = ctx is CanvasItem ci ? ci.Visible.ToString() : "?";
+                }
+                catch { }
+                var overlayTypes = "";
+                try
+                {
+                    overlayTypes = NOverlayStack.Instance == null ? "null"
+                        : string.Join(",", NOverlayStack.Instance.GetChildren().Select(c => c.GetType().Name + ":" + (c as CanvasItem)?.Visible));
+                }
+                catch { }
+                Log.Info($"等待选牌界面（pending={_pending.Count}）ctx={ctxType} ctxVisible={ctxVisible} overlays=[{overlayTypes}]");
             }
             return;
         }
@@ -451,7 +467,7 @@ public sealed class ChoiceAutomation
         {
             var screen = ActiveScreenContext.Instance?.GetCurrentScreen();
             if (screen is NCardGridSelectionScreen or NChooseACardSelectionScreen
-                && screen is Control { Visible: true } grid && grid.IsInsideTree())
+                && screen is Control grid && grid.IsInsideTree())
             {
                 return grid;
             }
@@ -472,7 +488,7 @@ public sealed class ChoiceAutomation
             var children = overlays.GetChildren();
             for (var i = children.Count - 1; i >= 0; i--)
             {
-                if (children[i] is Control { Visible: true } control &&
+                if (children[i] is Control control &&
                     (control is ICardSelectionScreen || control is NCardGridSelectionScreen || control is NChooseACardSelectionScreen))
                 {
                     return control;
