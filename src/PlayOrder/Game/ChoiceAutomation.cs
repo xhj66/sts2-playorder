@@ -40,6 +40,7 @@ public sealed class ChoiceAutomation
     private bool _handChecked;
     private ulong _lastHandDumpMsec;
     private ulong _lastDisposedLogMsec;
+    private ulong _lastScreenDebugMsec;
     private ulong _handReadyAt;
     private string _lastHandDumpSig = "";
     private ulong _handLastClickMsec;
@@ -472,7 +473,7 @@ public sealed class ChoiceAutomation
             {
                 var grid = tree.Root.FindChildren("*", "", true, false)
                     .OfType<NCardGridSelectionScreen>()
-                    .LastOrDefault(s => s.IsVisibleInTree());
+                    .LastOrDefault();
                 if (grid != null) return grid;
             }
         }
@@ -678,6 +679,8 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
+
 
 
 
