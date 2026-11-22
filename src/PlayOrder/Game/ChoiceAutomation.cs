@@ -441,13 +441,14 @@ public sealed class ChoiceAutomation
             {
                 return grid;
             }
-            if (screen is NPlayerHand hand && hand.IsInsideTree())
+            if (screen is NPlayerHand currentHand && currentHand.IsInsideTree())
             {
-                var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as NConfirmButton;
-                if (hand.IsInCardSelection || confirm is { IsEnabled: true })
+                var confirm = currentHand.GetNodeOrNull("%SelectModeConfirmButton") as NConfirmButton;
+                if (currentHand.IsInCardSelection || confirm is { IsEnabled: true })
                 {
-                    return hand;
+                    return currentHand;
                 }
+            }
             }
         }
         catch { }
@@ -678,6 +679,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
