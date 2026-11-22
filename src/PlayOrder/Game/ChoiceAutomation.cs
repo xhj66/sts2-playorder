@@ -354,6 +354,17 @@ public sealed class ChoiceAutomation
                 }
                 catch { }
                 Log.Info($"等待选牌界面（pending={_pending.Count}）ctx={ctxType} ctxVisible={ctxVisible} overlays=[{overlayTypes}]");
+                try
+                {
+                    if (ActiveScreenContext.Instance?.GetCurrentScreen() is Control room)
+                    {
+                        var pile = room.FindChild("CombatPileCardSelectScreen", true, false);
+                        var gridNode = room.FindChild("CardGrid", true, false);
+                        var cards = room.FindChildren("*", "", true, false).OfType<NGridCardHolder>().Count();
+                        Log.Info($"等待选牌/room: pile={pile?.GetType().Name ?? "null"} grid={gridNode?.GetType().Name ?? "null"} gridHolders={cards}");
+                    }
+                }
+                catch (Exception ex) { Log.Warn("room probe: " + ex.Message); }
             }
             return;
         }
@@ -713,6 +724,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
