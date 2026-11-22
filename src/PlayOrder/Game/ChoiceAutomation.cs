@@ -358,7 +358,7 @@ public sealed class ChoiceAutomation
                 {
                     if (ActiveScreenContext.Instance?.GetCurrentScreen() is Control room)
                     {
-                        var pile = room.FindChild("CombatPileCardSelectScreen", true, false);
+                        var pile = room.FindChild("NCombatPileCardSelectScreen", true, false) ?? room.FindChild("CombatPileCardSelectScreen", true, false);
                         var gridNode = room.FindChild("CardGrid", true, false);
                         var cards = room.FindChildren("*", "", true, false).OfType<NGridCardHolder>().Count();
                         Log.Info($"等待选牌/room: pile={pile?.GetType().Name ?? "null"} grid={gridNode?.GetType().Name ?? "null"} gridHolders={cards}");
@@ -479,7 +479,7 @@ public sealed class ChoiceAutomation
             var screen = ActiveScreenContext.Instance?.GetCurrentScreen();
             if (screen is Control room)
             {
-                var pile = room.FindChild("CombatPileCardSelectScreen", true, false) as Control;
+                var pile = room.FindChild("NCombatPileCardSelectScreen", true, false) ?? room.FindChild("CombatPileCardSelectScreen", true, false) as Control;
                 if (pile != null) return pile;
             }
             if (screen is NCardGridSelectionScreen or NChooseACardSelectionScreen
@@ -724,6 +724,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
