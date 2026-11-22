@@ -23,6 +23,9 @@ internal static class NativeChoiceCapture
     public static int CombatPileMin { get; private set; }
     public static int CombatPileMax { get; private set; }
 
+    /// <summary>Returns the exact cards to use, or null to let the native UI continue.</summary>
+    public static Func<IReadOnlyList<CardModel>, int, int, IReadOnlyList<CardModel>?>? SelectionProvider;
+
     public static void Install()
     {
         if (_installed) return;
@@ -49,16 +52,29 @@ internal static class NativeChoiceCapture
         }
     }
 
-    private static void PrefixCombatPile(
+    private static bool PrefixCombatPile(
         CardPile pile,
         CardSelectorPrefs prefs,
-        Func<CardModel, bool>? filter)
+        Func<CardModel, bool>? filter,
+        ref Task<IEnumerable<CardModel>> __result)
     {
         CombatPilePending = true;
         CombatPileMin = prefs.MinSelect;
         CombatPileMax = prefs.MaxSelect;
         CombatPileOptions = (filter == null ? pile.Cards : pile.Cards.Where(filter)).ToArray();
         Log.Info($"NativeChoiceCapture: CombatPile min={CombatPileMin} max={CombatPileMax} options=[{string.Join(",", CombatPileOptions.Select(c => c.Id.Entry))}]");
+
+        if (!CombatAccess.IsMultiplayer && SelectionProvider != null)
+        {
+            var selected = SelectionProvider(CombatPileOptions, CombatPileMin, CombatPileMax);
+            if (selected != null)
+            {
+                Log.Info($"NativeChoiceCapture: bypassing native UI with [{string.Join(",", selected.Select(c => c.Id.Entry))}]");
+                __result = Task.FromResult<IEnumerable<CardModel>>(selected);
+                return false;
+            }
+        }
+        return true;
     }
 
     public static void ClearCombatPile()

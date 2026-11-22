@@ -59,6 +59,28 @@ public sealed class ChoiceAutomation
     public void SetMode(string mode) => Mode = string.Equals(mode, "exact", StringComparison.OrdinalIgnoreCase) ? "exact" : "fuzzy";
     public string LastStatus { get; private set; } = "";
     public int PendingCount => _pending.Count;
+
+    /// <summary>
+    /// Harmony prefix path: resolve a CardSelectCmd request directly from armed choices.
+    /// Returning null leaves the native screen untouched.
+    /// </summary>
+    public IReadOnlyList<CardModel>? TryConsumeNativeSelection(
+        IReadOnlyList<CardModel> options, int minSelect, int maxSelect)
+    {
+        if (_pending.Count == 0) return null;
+        var result = new List<CardModel>();
+        var target = Math.Max(0, Math.Min(Math.Max(minSelect, 1), Math.Max(maxSelect, 1)));
+        while (result.Count < target && _pending.Count > 0)
+        {
+            var remaining = options.Except(result).ToList();
+            var card = FindOption(remaining, _pending.Peek());
+            if (card == null) return null;
+            result.Add(card);
+            _pending.Dequeue();
+        }
+        return result;
+    }
+
     public bool IsSurfaceOpen => FindActiveScreen() != null;
     private NPlayerHand? _handRef;
     public bool IsHandPending

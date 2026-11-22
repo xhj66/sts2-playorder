@@ -85,6 +85,7 @@ public sealed class PlayOrderRoot : CanvasLayer
         GameThread.Initialize();
         NativeChoiceCapture.Install();
         _choice = new ChoiceAutomation(config);
+        NativeChoiceCapture.SelectionProvider = _choice.TryConsumeNativeSelection;
         _engine = new ExecutionEngine(this, config, _choice);
         Layer = 100;
         Log.Info("PlayOrderRoot constructed");
