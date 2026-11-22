@@ -555,7 +555,7 @@ public sealed class ExecutionEngine
         {
             // Some cards resolve faster than two frames (instant / no animation). If the card
             // already left hand, the action completed before we could observe executor.IsRunning.
-            if (playedCard != null && !IsStillInHand(playedCard)) return;
+            if (playedCard != null && !IsStillInHand(playedCard) && !(_choice.IsSurfaceOpen || _choice.IsHandPending)) return;
 
             var startDeadline = NowMs() + 1500;
             while (!executor.IsRunning && NowMs() < startDeadline)
@@ -563,14 +563,14 @@ public sealed class ExecutionEngine
                 token.ThrowIfCancellationRequested();
                 await Frame(token);
             }
-            if (!executor.IsRunning && !_choice.IsSurfaceOpen)
+            if (!executor.IsRunning && !(_choice.IsSurfaceOpen || _choice.IsHandPending))
             {
                 throw new TimeoutException($"动作没有开始执行（sync={SafeSyncState()}）。");
             }
         }
 
         var deadline = NowMs() + _config.ActionTimeoutSec * 1000L;
-        while (executor.IsRunning || _choice.IsSurfaceOpen)
+        while (executor.IsRunning || (_choice.IsSurfaceOpen || _choice.IsHandPending))
         {
             token.ThrowIfCancellationRequested();
             if (!CombatManager.Instance.IsInProgress) return;
@@ -663,6 +663,9 @@ public sealed class ExecutionEngine
         Changed?.Invoke();
     }
 }
+
+
+
 
 
 

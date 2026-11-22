@@ -1,4 +1,5 @@
 using Godot;
+using System.Reflection;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
@@ -33,6 +34,12 @@ public sealed class ChoiceAutomation
 
     private ulong _lastScreenId;
     private ulong _handScreenId;
+    private ulong _handSelectedAt;
+    private ulong _handConfirmAt;
+    private bool _handChecked;
+    private ulong _lastHandDumpMsec;
+    private ulong _handReadyAt;
+    private string _lastHandDumpSig = "";
     private ulong _handLastClickMsec;
     private ulong _lastActionMsec;
     private readonly HashSet<ulong> _completedScreens = new();
@@ -50,6 +57,24 @@ public sealed class ChoiceAutomation
     public string LastStatus { get; private set; } = "";
     public int PendingCount => _pending.Count;
     public bool IsSurfaceOpen => FindActiveScreen() != null;
+    private NPlayerHand? _handRef;
+    public bool IsHandPending
+    {
+        get
+        {
+            if (_handScreenId == 0 || _handRef == null) return false;
+            try
+            {
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var source = typeof(NPlayerHand).GetField("_selectionCompletionSource", flags)?.GetValue(_handRef);
+                var task = source?.GetType().GetProperty("Task")?.GetValue(source) as System.Threading.Tasks.Task;
+                if (task == null) return true;
+                return task.Status is System.Threading.Tasks.TaskStatus.WaitingForActivation
+                    or System.Threading.Tasks.TaskStatus.Running;
+            }
+            catch { return true; }
+        }
+    }
 
     public void Start()
     {
@@ -141,6 +166,10 @@ public sealed class ChoiceAutomation
 
         try
         {
+            if (_handRef != null && _handScreenId != 0)
+            {
+                TickHand(_handRef, _handScreenId);
+            }
             TickUi();
         }
         catch (Exception ex)
@@ -358,16 +387,35 @@ public sealed class ChoiceAutomation
 
     private void TickHand(NPlayerHand hand, ulong id)
     {
+        _handRef = hand;
+        DumpHandState(hand);
         if (id != _handScreenId)
         {
             _handScreenId = id;
             _handLastClickMsec = 0;
+            _handSelectedAt = 0;
+            _handConfirmAt = 0;
+            _handChecked = false;
+            _handReadyAt = 0;
         }
         var confirmNode = hand.GetNodeOrNull("%SelectModeConfirmButton");
         if (!hand.IsInCardSelection && confirmNode == null)
         {
             _completedScreens.Add(id);
+            _handScreenId = 0;
+            _handRef = null;
             return;
+        }
+
+        if (!IsHandReady(hand, out var maxSelect, out var taskStatus))
+        {
+            return;
+        }
+        if (_handReadyAt == 0)
+        {
+            _handReadyAt = Time.GetTicksMsec();
+            _handLastClickMsec = _handReadyAt + 500;
+            Log.Info($"手牌就绪: max={maxSelect} task={taskStatus} 等待界面稳定");
         }
 
         var now = Time.GetTicksMsec();
@@ -387,33 +435,97 @@ public sealed class ChoiceAutomation
                 SetError($"预选的「{_pending.Peek().Card}」不在当前手牌选择界面里。");
                 return;
             }
-            var holder = hand.GetCardHolder(card);
-            if (holder == null)
+            var holder = hand.ActiveHolders.FirstOrDefault(h => h.CardModel == card);
+            if (holder is not NHandCardHolder handHolder)
             {
-                Log.Warn($"手牌选择找不到 {card.Id.Entry} 的 holder");
+                Log.Warn($"手牌选择 holder 类型不对：{holder?.GetType().Name ?? "null"}");
                 return;
             }
-            Log.Info($"手牌选择发 Pressed type={holder.GetType().Name}");
-            holder.EmitSignal(NCardHolder.SignalName.Pressed, holder);
+
+            // Exact STS2MCP path: same Pressed signal as a real UI click.
+            handHolder.EmitSignal(NCardHolder.SignalName.Pressed, handHolder);
+            var selected = (typeof(NPlayerHand).GetField("_selectedCards",
+                BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hand)
+                as System.Collections.ICollection)?.Count ?? -1;
+            var source = typeof(NPlayerHand).GetField("_selectionCompletionSource", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hand);
+            var task = source?.GetType().GetProperty("Task")?.GetValue(source) as System.Threading.Tasks.Task;
+            Log.Info($"手牌选择 Pressed {card.Id.Entry} selected={selected} inSel={hand.IsInCardSelection} task={task?.Status.ToString() ?? "none"} confirm={confirmNode != null}");
+
             _pending.Dequeue();
             _handLastClickMsec = now;
-            Log.Info("手牌预选点击：" + card.Id.Entry);
+            _handSelectedAt = now;
             return;
         }
 
-        if (confirmNode is NConfirmButton confirm)
+        if (_handSelectedAt == 0 || now - _handSelectedAt < 500) return;
+
+        // STS2MCP uses ForceClick on the real confirm button.
+        if (_handConfirmAt == 0 &&
+            confirmNode is NConfirmButton confirm &&
+            confirm.IsVisibleInTree() &&
+            confirm.IsEnabled)
         {
-            if (!confirm.IsEnabled)
-            {
-                Log.Info("手牌预选：确认按钮尚未启用");
-                return;
-            }
-            Log.Info("手牌预选：提交确认");
-            hand.Call("OnSelectModeConfirmButtonPressed", confirm);
-            _completedScreens.Add(id);
+            _handConfirmAt = now;
+            Log.Info("手牌预选：ForceClick 确认");
+            confirm.ForceClick();
+            return;
+        }
+
+        if (_handConfirmAt != 0 && now - _handConfirmAt > 3000)
+        {
+            SetError("手牌选择确认后仍未关闭界面。");
         }
     }
-
+    private static bool IsHandReady(NPlayerHand hand, out int maxSelect, out string taskStatus)
+    {
+        maxSelect = 0;
+        taskStatus = "none";
+        try
+        {
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var prefs = typeof(NPlayerHand).GetField("_prefs", flags)?.GetValue(hand);
+            var max = prefs?.GetType().GetProperty("MaxSelect")?.GetValue(prefs);
+            maxSelect = max == null ? 0 : Convert.ToInt32(max);
+            var source = typeof(NPlayerHand).GetField("_selectionCompletionSource", flags)?.GetValue(hand);
+            var task = source?.GetType().GetProperty("Task")?.GetValue(source) as System.Threading.Tasks.Task;
+            taskStatus = task?.Status.ToString() ?? "none";
+            return maxSelect > 0 && source != null && hand.IsInCardSelection;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+    private void DumpHandState(NPlayerHand hand)
+    {
+        var now = Time.GetTicksMsec();
+        if (now - _lastHandDumpMsec < 250) return;
+        _lastHandDumpMsec = now;
+        try
+        {
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var selected = (typeof(NPlayerHand).GetField("_selectedCards", flags)?.GetValue(hand)
+                as System.Collections.ICollection)?.Count ?? -1;
+            var prefs = typeof(NPlayerHand).GetField("_prefs", flags)?.GetValue(hand);
+            var min = prefs?.GetType().GetProperty("MinSelect")?.GetValue(prefs) ?? "?";
+            var max = prefs?.GetType().GetProperty("MaxSelect")?.GetValue(prefs) ?? "?";
+            var source = typeof(NPlayerHand).GetField("_selectionCompletionSource", flags)?.GetValue(hand);
+            var task = source?.GetType().GetProperty("Task")?.GetValue(source) as System.Threading.Tasks.Task;
+            var status = task?.Status.ToString() ?? "none";
+            var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as NConfirmButton;
+            var holders = string.Join(",", hand.ActiveHolders.Select(h => h.CardModel?.Id.Entry ?? "?"));
+            var selectedNames = (typeof(NPlayerHand).GetField("_selectedCards", flags)?.GetValue(hand)
+                as System.Collections.IEnumerable)?.Cast<CardModel>().Select(c => c.Id.Entry) ?? Enumerable.Empty<string>();
+            var sig = $"sel={selected}/{min}-{max} inSel={hand.IsInCardSelection} status={status} confirm={(confirm == null ? "null" : $"{confirm.Visible}/{confirm.IsEnabled}")} pending={_pending.Count} selected=[{string.Join(",", selectedNames)}] holders=[{holders}]";
+            if (sig == _lastHandDumpSig) return;
+            _lastHandDumpSig = sig;
+            Log.Info("手牌诊断: " + sig);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("手牌诊断失败: " + ex.Message);
+        }
+    }
     private static List<NGridCardHolder> FindHolders(Control screen)
     {
         return screen.FindChildren("*", "NGridCardHolder", true, false)
@@ -455,6 +567,18 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
