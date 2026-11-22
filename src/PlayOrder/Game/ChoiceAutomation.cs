@@ -432,30 +432,41 @@ public sealed class ChoiceAutomation
 
     private Control? FindActiveScreen()
     {
+        var overlays = NOverlayStack.Instance;
+        if (overlays != null)
+        {
+            var children = overlays.GetChildren();
+            for (var i = children.Count - 1; i >= 0; i--)
+            {
+                if (children[i] is Control { Visible: true } control &&
+                    (control is ICardSelectionScreen || control is NCardGridSelectionScreen || control is NChooseACardSelectionScreen))
+                {
+                    return control;
+                }
+            }
+        }
+
+        try
+        {
+            if (Engine.GetMainLoop() is SceneTree tree)
+            {
+                var grid = tree.Root.FindChildren("*", "", true, false)
+                    .OfType<NCardGridSelectionScreen>()
+                    .LastOrDefault(s => s.IsVisibleInTree());
+                if (grid != null) return grid;
+            }
+        }
+        catch { }
+
         var hand = GetLiveHand();
         if (hand != null)
         {
             try
             {
                 var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as Control;
-                if (hand.IsInCardSelection || confirm is { Visible: true }) return hand;
+                if (hand.IsInCardSelection || confirm is NConfirmButton { IsEnabled: true }) return hand;
             }
-            catch
-            {
-                return null;
-            }
-        }
-
-        var overlays = NOverlayStack.Instance;
-        if (overlays == null) return null;
-
-        var children = overlays.GetChildren();
-        for (var i = children.Count - 1; i >= 0; i--)
-        {
-            if (children[i] is Control { Visible: true } control && control is ICardSelectionScreen)
-            {
-                return control;
-            }
+            catch { }
         }
         return null;
     }
@@ -642,6 +653,12 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
+
+
+
+
+
 
 
 
