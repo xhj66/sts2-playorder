@@ -479,7 +479,7 @@ public sealed class ChoiceAutomation
             var screen = ActiveScreenContext.Instance?.GetCurrentScreen();
             if (screen is Control room)
             {
-                var pile = room.FindChild("NCombatPileCardSelectScreen", true, false) ?? room.FindChild("CombatPileCardSelectScreen", true, false) as Control;
+                var pile = (room.FindChild("NCombatPileCardSelectScreen", true, false) ?? room.FindChild("CombatPileCardSelectScreen", true, false)) as Control;
                 if (pile != null) return pile;
             }
             if (screen is NCardGridSelectionScreen or NChooseACardSelectionScreen
@@ -724,6 +724,7 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
 
 
 
