@@ -436,10 +436,18 @@ public sealed class ChoiceAutomation
         try
         {
             var screen = ActiveScreenContext.Instance?.GetCurrentScreen();
-            if (screen is Control { Visible: true } current && current.IsInsideTree() &&
-                (screen is NPlayerHand || screen is NCardGridSelectionScreen || screen is NChooseACardSelectionScreen))
+            if (screen is NCardGridSelectionScreen or NChooseACardSelectionScreen
+                && screen is Control { Visible: true } grid && grid.IsInsideTree())
             {
-                return current;
+                return grid;
+            }
+            if (screen is NPlayerHand hand && hand.IsInsideTree())
+            {
+                var confirm = hand.GetNodeOrNull("%SelectModeConfirmButton") as NConfirmButton;
+                if (hand.IsInCardSelection || confirm is { IsEnabled: true })
+                {
+                    return hand;
+                }
             }
         }
         catch { }
