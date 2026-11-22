@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
@@ -432,6 +433,17 @@ public sealed class ChoiceAutomation
 
     private Control? FindActiveScreen()
     {
+        try
+        {
+            var screen = ActiveScreenContext.Instance?.GetCurrentScreen();
+            if (screen is Control { Visible: true } current && current.IsInsideTree() &&
+                (screen is NPlayerHand || screen is NCardGridSelectionScreen || screen is NChooseACardSelectionScreen))
+            {
+                return current;
+            }
+        }
+        catch { }
+
         var overlays = NOverlayStack.Instance;
         if (overlays != null)
         {
@@ -484,7 +496,7 @@ public sealed class ChoiceAutomation
             _handChecked = false;
             _handReadyAt = 0;
         }
-        var confirmNode = hand.GetNodeOrNull("%SelectModeConfirmButton");
+        var confirmNode = hand.GetNodeOrNull("%SelectModeConfirmButton") ?? hand.GetNodeOrNull("SelectModeConfirmButton");
         if (!hand.IsInCardSelection && confirmNode == null)
         {
             _completedScreens.Add(id);
@@ -528,14 +540,19 @@ public sealed class ChoiceAutomation
                 return;
             }
 
-            // Exact STS2MCP path: same Pressed signal as a real UI click.
-            handHolder.EmitSignal(NCardHolder.SignalName.Pressed, handHolder);
+            // Replicate STS2 AI Agent: call the native selection method, then CheckIfSelectionComplete.
+            var selectMethod = hand.CurrentMode == NPlayerHand.Mode.UpgradeSelect
+                ? "SelectCardInUpgradeMode"
+                : "SelectCardInSimpleMode";
+            hand.Call(selectMethod, handHolder);
+            hand.Call("CheckIfSelectionComplete");
+
             var selected = (typeof(NPlayerHand).GetField("_selectedCards",
                 BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hand)
                 as System.Collections.ICollection)?.Count ?? -1;
             var source = typeof(NPlayerHand).GetField("_selectionCompletionSource", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hand);
             var task = source?.GetType().GetProperty("Task")?.GetValue(source) as System.Threading.Tasks.Task;
-            Log.Info($"手牌选择 Pressed {card.Id.Entry} selected={selected} inSel={hand.IsInCardSelection} task={task?.Status.ToString() ?? "none"} confirm={confirmNode != null}");
+            Log.Info($"手牌选择 {selectMethod} {card.Id.Entry} selected={selected} inSel={hand.IsInCardSelection} task={task?.Status.ToString() ?? "none"} confirm={confirmNode != null}");
 
             _pending.Dequeue();
             _handLastClickMsec = now;
@@ -653,6 +670,8 @@ public sealed class ChoiceAutomation
         return result;
     }
 }
+
+
 
 
 
