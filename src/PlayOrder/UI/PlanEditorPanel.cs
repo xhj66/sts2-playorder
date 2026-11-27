@@ -124,6 +124,9 @@ public sealed class PlanEditorPanel : PanelContainer
         _source.AddItem("手牌");
         _source.AddItem("药水");
         _source.AddItem("牌库");
+        _source.AddItem("抽牌堆");
+        _source.AddItem("弃牌堆");
+        _source.AddItem("消耗堆");
         _source.AddItem("全部卡");
         _source.Selected = 0;
         _source.ItemSelected += _ => RefreshBrowser();
@@ -492,6 +495,9 @@ public sealed class PlanEditorPanel : PanelContainer
             {
                 0 => CombatAccess.Pcs?.Hand.Cards ?? (IReadOnlyList<CardModel>)Array.Empty<CardModel>(),
                 2 => GetDeckCards(),
+                3 => GetDrawPileCards(),
+                4 => GetDiscardPileCards(),
+                5 => GetExhaustPileCards(),
                 _ => ModelDb.AllCards,
             };
         }
@@ -505,8 +511,8 @@ public sealed class PlanEditorPanel : PanelContainer
         foreach (var card in cards)
         {
             var id = card.Id.Entry;
-            // hand/deck copies must stay distinct (base vs upgraded, different uid).
-            if (source == 3 && !seen.Add(id)) continue;
+            // Hand/pile copies must stay distinct (base vs upgraded, different uid).
+            if (source == 6 && !seen.Add(id)) continue;
             _cardNames[id] = StripPlus(card.Title);
 
             if (query.Length > 0 &&
@@ -533,8 +539,8 @@ public sealed class PlanEditorPanel : PanelContainer
             if (_entries.Count >= 200) break;
 
             var kind = "card";
-            var uid = source == 0 ? CardResolver.GetUid(card) : (source == 2 ? CardResolver.GetUid(card) : null);
-            var canPlay = source == 2 || CardResolver.TryCanPlay(card, out _);
+            var uid = source is 0 or 2 or 3 or 4 or 5 ? CardResolver.GetUid(card) : null;
+            var canPlay = source is 2 or 3 or 4 or 5 || CardResolver.TryCanPlay(card, out _);
             var upgrade = card.IsUpgraded ? "+" : "";
             var cost = CardResolver.DisplayCost(card);
             var color = Ui.PoolColor(SafePoolColor(card));
@@ -574,6 +580,15 @@ public sealed class PlanEditorPanel : PanelContainer
         }
         return result;
     }
+
+    private IEnumerable<CardModel> GetDrawPileCards()
+        => CombatAccess.Pcs?.DrawPile.Cards ?? Array.Empty<CardModel>();
+
+    private IEnumerable<CardModel> GetDiscardPileCards()
+        => CombatAccess.Pcs?.DiscardPile.Cards ?? Array.Empty<CardModel>();
+
+    private IEnumerable<CardModel> GetExhaustPileCards()
+        => CombatAccess.Pcs?.ExhaustPile.Cards ?? Array.Empty<CardModel>();
 
     private static string SafePoolTitle(CardModel card)
     {
