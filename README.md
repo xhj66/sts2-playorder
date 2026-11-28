@@ -1,5 +1,4 @@
-# PlayOrder / 牌序执行器（v2）
-
+# PlayOrder / 牌序执行器
 《杀戮尖塔 2》的出牌序列 mod。项目档案、约定与验证记录见 [PROJECT.md](PROJECT.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 核心功能
