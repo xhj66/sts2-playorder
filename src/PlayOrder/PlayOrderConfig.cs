@@ -7,7 +7,7 @@ public sealed class PlayOrderConfig
     public string ToggleEditor { get; set; } = "F6";
     public string Run { get; set; } = "F7";
     public string Stop { get; set; } = "F9";
-    public string Snapshot { get; set; } = "F10";
+    public string Snapshot { get; set; } = "";
     public string ImportClipboard { get; set; } = "F11";
 
     public int StepDelayMs { get; set; } = 250;
@@ -42,6 +42,13 @@ public sealed class PlayOrderConfig
                 if (config != null)
                 {
                     config.Clamp();
+                    // 快照不再占用热键：旧配置里的 F10 迁移为空，避免和别的快捷键撞车
+                    if (string.Equals(config.Snapshot, "F10", StringComparison.OrdinalIgnoreCase))
+                    {
+                        config.Snapshot = "";
+                        Log.Info("配置迁移：导出局面快照的 F10 热键已清空（可在设置里重新绑定）");
+                        config.Save();
+                    }
                     return config;
                 }
             }

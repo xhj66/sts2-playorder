@@ -160,7 +160,7 @@ public sealed class PlayOrderRoot : CanvasLayer
             if (_toggle != null)
             {
                 _toggle.Visible = CombatAccess.InCombat;
-                _toggle.Text = _engine.IsRunning ? "执行中…" : "牌序 (F6)";
+                _toggle.Text = _engine.IsRunning ? "执行中…" : ToggleLabel();
             }
 
             if (_panelHost is { Visible: true })
@@ -192,6 +192,18 @@ public sealed class PlayOrderRoot : CanvasLayer
         CheckKey(_config.Stop, StopPlan);
         CheckKey(_config.Snapshot, ExportSnapshot);
         CheckKey(_config.ImportClipboard, ImportClipboard);
+    }
+
+    private string ToggleLabel()
+    {
+        var key = _config.ToggleEditor;
+        return string.IsNullOrWhiteSpace(key) ? "牌序" : $"牌序 ({key})";
+    }
+
+    public void RefreshHotkeyHints()
+    {
+        _panel?.RefreshHotkeyHints();
+        if (_toggle != null) _toggle.Text = ToggleLabel();
     }
 
     private void CheckKey(string name, Action action)

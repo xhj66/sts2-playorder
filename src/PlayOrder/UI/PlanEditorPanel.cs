@@ -37,6 +37,8 @@ public sealed class PlanEditorPanel : PanelContainer
     private string _pendingText = "";
     private string? _notice;
     private ulong _noticeUntil;
+    private SettingsPanel? _settings;
+    private Label? _hintLabel;
     private VBoxContainer? _seqBox;
     private ScrollContainer? _scroll;
     private Control? _execCard;
@@ -90,15 +92,16 @@ public sealed class PlanEditorPanel : PanelContainer
         rootBox.AddChild(header);
         header.MouseFilter = MouseFilterEnum.Stop;
         var titleLabel = Ui.Lbl("牌序执行器", 22);
-        titleLabel.MouseFilter = MouseFilterEnum.Ignore;
+        titleLabel.MouseFilter = MouseFilterEnum.Stop;
         header.AddChild(titleLabel);
         _modeLabel = Ui.Lbl("", 14, new Color(0.7f, 0.8f, 1f));
         _modeLabel.MouseFilter = MouseFilterEnum.Ignore;
         header.AddChild(_modeLabel);
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
         header.AddChild(spacer);
+        header.AddChild(Ui.Btn("设置", OpenSettings, 28));
         header.AddChild(Ui.Btn("关闭 (Esc)", () => _root.ClosePanel(), 28));
-        MoveHandle = header;
+        MoveHandle = titleLabel;
 
         // ---------------- plan bar (file management, spans full width)
         rootBox.AddChild(BuildPlanBar());
@@ -116,14 +119,38 @@ public sealed class PlanEditorPanel : PanelContainer
         var footer = new HBoxContainer();
         footer.AddThemeConstantOverride("separation", 10);
         rootBox.AddChild(footer);
-        footer.AddChild(Ui.Lbl("F6 开关 / F7 执行 / F9 停止 / F10 快照 / F11 剪贴板导入", 12, new Color(0.6f, 0.65f, 0.72f)));
+        _hintLabel = Ui.Lbl("", 12, new Color(0.6f, 0.65f, 0.72f));
+        footer.AddChild(_hintLabel);
         var spacer2 = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         footer.AddChild(spacer2);
         footer.AddChild(Ui.Lbl("编辑即写入 plan.json；「保存」只更新当前方案文件", 12, new Color(0.5f, 0.56f, 0.64f)));
 
+        RefreshHotkeyHints();
         _savedJson = PlanSerializer.Serialize(_plan);
         RefreshFilters();
         RefreshAll();
+    }
+
+    public void RefreshHotkeyHints()
+    {
+        if (_hintLabel == null) return;
+        var config = _root.Config;
+        string Name(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+        _hintLabel.Text = $"热键：{Name(config.ToggleEditor)} 开关 / {Name(config.Run)} 执行 / {Name(config.Stop)} 停止 / {Name(config.ImportClipboard)} 粘贴导入（可在「设置」里改）";
+    }
+
+    public void OpenSettings()
+    {
+        _settings ??= BuildSettingsOverlay();
+        _settings.Open();
+    }
+
+    private SettingsPanel BuildSettingsOverlay()
+    {
+        var settings = new SettingsPanel(_root, this);
+        AddChild(settings);
+        settings.SetAnchorsPreset(LayoutPreset.FullRect);
+        return settings;
     }
 
     private Control BuildBrowser()
@@ -319,50 +346,23 @@ public sealed class PlanEditorPanel : PanelContainer
 
     private Control BuildDataGroup()
     {
-        var card = Card("导入 / 导出", out var content);
+        var card = Card("导入", out var content);
         var row = new HFlowContainer();
         row.AddThemeConstantOverride("h_separation", 6);
         row.AddThemeConstantOverride("v_separation", 6);
         content.AddChild(row);
 
         row.AddChild(Ui.Btn("导入文件…", OpenFileDialog));
-        row.AddChild(Ui.Btn("粘贴导入 (F11)", () => _root.ImportClipboard()));
-        row.AddChild(Ui.Btn("复制牌序 JSON", () =>
+        row.AddChild(Ui.Btn("粘贴导入", () => _root.ImportClipboard()));
+        var solverButton = Ui.Btn("从求解器导入", () =>
         {
-            DisplayServer.ClipboardSet(PlanSerializer.Serialize(_plan));
-            Notify("已复制牌序 JSON 到剪贴板。");
-        }));
+            if (HasCombatSolver()) OpenSolverImport();
+            else Notify("没有检测到 CombatSolver，无法导入求解器路线。");
+        });
+        solverButton.TooltipText = "把 CombatSolver 缓存的路线转成牌序";
+        row.AddChild(solverButton);
 
-        var more = new MenuButton { Text = "更多" };
-        more.TooltipText = "导出局面快照、从求解器导入、打开数据目录";
-        var popup = more.GetPopup();
-        popup.AddItem("导出局面快照 (F10)", 1);
-        popup.AddItem("从求解器导入", 2);
-        popup.AddSeparator();
-        popup.AddItem("打开数据目录", 3);
-        popup.AddItem("打开导出目录", 4);
-        popup.IdPressed += id =>
-        {
-            switch (id)
-            {
-                case 1:
-                    _root.ExportSnapshot();
-                    break;
-                case 2:
-                    if (HasCombatSolver()) OpenSolverImport();
-                    else Notify("没有检测到 CombatSolver，无法导入求解器路线。");
-                    break;
-                case 3:
-                    OpenFolder(PlayOrderPaths.Root);
-                    break;
-                case 4:
-                    OpenFolder(PlayOrderPaths.ExportsDir);
-                    break;
-            }
-        };
-        row.AddChild(more);
-
-        var hint = Ui.Lbl("快照 = 当前战斗状态 JSON（手牌 / 牌堆 / 敌人 / 药水），给求解器或外部 AI 读，存于 exports。", 12, new Color(0.6f, 0.66f, 0.74f));
+        var hint = Ui.Lbl("复制 JSON、导出局面快照、打开牌序 / 快照目录都在标题旁的「设置」里。", 12, new Color(0.6f, 0.66f, 0.74f));
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         hint.CustomMinimumSize = new Vector2(260, 0);
         content.AddChild(hint);
@@ -525,17 +525,10 @@ public sealed class PlanEditorPanel : PanelContainer
         Notify($"已删除方案：{name}.json（已移入 plans\\_trash，可手动恢复）");
     }
 
-    private void OpenFolder(string path)
+    public void CopyPlanJson()
     {
-        try
-        {
-            System.IO.Directory.CreateDirectory(path);
-            OS.ShellOpen(path);
-        }
-        catch (Exception ex)
-        {
-            Notify("打开目录失败：" + ex.Message);
-        }
+        DisplayServer.ClipboardSet(PlanSerializer.Serialize(_plan));
+        Log.Info("已复制牌序 JSON");
     }
 
     private void ConfirmThen(string key, Button button, string confirmText, Action action)
@@ -643,6 +636,7 @@ public sealed class PlanEditorPanel : PanelContainer
     {
         TickDrag();
         TickConfirm();
+        _settings?.Tick();
         var now = Time.GetTicksMsec();
         if (now - _lastLiveMsec < 500) return;
         _lastLiveMsec = now;
