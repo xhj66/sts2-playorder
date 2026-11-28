@@ -39,6 +39,7 @@ public sealed class PlanEditorPanel : PanelContainer
     private ulong _noticeUntil;
     private SettingsPanel? _settings;
     private Label? _hintLabel;
+    private Button? _solverButton;
     private VBoxContainer? _seqBox;
     private ScrollContainer? _scroll;
     private Control? _execCard;
@@ -363,13 +364,10 @@ public sealed class PlanEditorPanel : PanelContainer
 
         row.AddChild(Ui.Btn("导入文件…", OpenFileDialog));
         row.AddChild(Ui.Btn("粘贴导入", () => _root.ImportClipboard()));
-        var solverButton = Ui.Btn("从求解器导入", () =>
-        {
-            if (HasCombatSolver()) OpenSolverImport();
-            else Notify("没有检测到 CombatSolver，无法导入求解器路线。");
-        });
-        solverButton.TooltipText = "把 CombatSolver 缓存的路线转成牌序";
-        row.AddChild(solverButton);
+        _solverButton = Ui.Btn("从求解器导入", OpenSolverImport);
+        _solverButton.TooltipText = "把 CombatSolver 缓存的路线转成牌序";
+        _solverButton.Visible = HasCombatSolver();
+        row.AddChild(_solverButton);
 
         var hint = Ui.Lbl("复制 JSON、导出局面快照、打开牌序 / 快照目录都在标题旁的「设置」里。", 12, new Color(0.6f, 0.66f, 0.74f));
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -598,6 +596,7 @@ public sealed class PlanEditorPanel : PanelContainer
         RefreshPlanCombo();
         RefreshStatus();
         UpdatePlanCaption();
+        if (_solverButton != null) _solverButton.Visible = HasCombatSolver();
     }
 
     public void RefreshStatus()
@@ -1238,8 +1237,10 @@ public sealed class PlanEditorPanel : PanelContainer
     {
         try
         {
-            return MegaCrit.Sts2.Core.Modding.ModManager.Mods.Any(m =>
-                m.manifest?.id?.Contains("CombatSolver", StringComparison.OrdinalIgnoreCase) == true);
+            // ModManager.Mods 里包含「已发现但被禁用」的模组，不能用来判断是否可用；
+            // 被禁用的模组不会加载程序集，所以直接看进程里有没有 CombatSolver 程序集。
+            return AppDomain.CurrentDomain.GetAssemblies().Any(a =>
+                string.Equals(a.GetName().Name, "CombatSolver", StringComparison.OrdinalIgnoreCase));
         }
         catch { return false; }
     }
