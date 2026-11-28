@@ -1,6 +1,17 @@
 # PlayOrder / 牌序执行器（v2）
 
-《杀戮尖塔 2》（v0.113.x）的出牌序列 mod。
+《杀戮尖塔 2》的出牌序列 mod。项目档案、约定与验证记录见 [PROJECT.md](PROJECT.md)。
+
+> 兼容基线：清单 `min_game_version` 是 0.113.1，本机开发环境已是 0.114.0；0.114.0 下尚未做完整适配验证。
+
+## 状态与分支
+
+| 分支 | 内容 | 用途 |
+|---|---|---|
+| `wip-native-hand` | 原生手牌 / 牌堆选牌接管（领先 `main` 27 个提交） | 当前开发线，已部署 |
+| `main` | 单人选择器修好 + 原生手牌回滚 | 可回退线 |
+
+两条线已分叉，合并前需先定选牌策略；差异见 `PROJECT.md`「已知问题」。
 
 ## v2 变化
 
@@ -13,16 +24,31 @@
 
 ## 构建与部署
 
-```powershell
-# 首次：下载便携 .NET 9 SDK
-node tools/fetch-dotnet.mjs C:\Users\XER\DSH\STS2PlayOrder
-Expand-Archive .\.dotnet-sdk.zip .\.dotnet-sdk -Force
+前置：.NET 9 SDK（net8 引用 `sts2.dll` 会 CS1705）。仓库自带便携 SDK，首次使用先下载到仓库根：
 
-pwsh tools/build.ps1
-pwsh tools/install.ps1 -SkipBuild
+```powershell
+node tools/fetch-dotnet.mjs            # 可选参数：目标目录，缺省当前仓库
+Expand-Archive .\.dotnet-sdk.zip .\.dotnet-sdk -Force
 ```
 
-通过 Steam 启动游戏。
+编译与部署（游戏装在非默认盘时用 `-Sts2Dir` 指定）：
+
+```powershell
+pwsh tools/build.ps1                     # 产物 out\PlayOrder\PlayOrder.dll + PlayOrder.json
+pwsh tools/install.ps1 -SkipBuild        # 只复制，不重编
+pwsh tools/install.ps1 -Sts2Dir "D:\SteamLibrary\steamapps\common\Slay the Spire 2"
+```
+
+通过 Steam 启动游戏；改 DLL 后必须重启游戏才生效。
+
+## 自测
+
+```powershell
+$env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
+.\.dotnet-sdk\dotnet.exe run --project tests\PlayOrder.Core.Tests\PlayOrder.Core.Tests.csproj -c Release
+```
+
+预期 `38 passed, 0 failed`；手动测试清单见 `docs\testing.md`。
 
 ## 热键
 
@@ -34,13 +60,20 @@ pwsh tools/install.ps1 -SkipBuild
 | F10 | 导出局面快照 |
 | F11 | 剪贴板导入 |
 
-## 目录
+## 运行期数据目录
 
 - `%APPDATA%\SlayTheSpire2\PlayOrder\plan.json`
 - `plans\` 命名方案
 - `inbox\` 外部导入（自动载入最新）
 - `exports\handstate-latest.json` 快照
 - `logs\playorder.log`
+
+## 仓库结构
+
+- `src\PlayOrder\` 模组本体（UI / Game / IO）；`src\PlayOrder.Core\` 可测逻辑，编译进同一 DLL
+- `tests\PlayOrder.Core.Tests\` Core 自测；`tools\` 构建、部署与 SDK 下载脚本
+- `docs\plan-format.md` 牌序协议；`docs\testing.md` 测试清单；`docs\screenshots\` 历史验证截图（未跟踪）
+- `PROJECT.md` 项目档案；`任务记录\`、`决策记录\`、`测试记录\` 按需使用
 
 ## 已知边界
 

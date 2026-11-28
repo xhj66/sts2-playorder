@@ -7,7 +7,7 @@ $env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
 .\.dotnet-sdk\dotnet.exe run --project tests\PlayOrder.Core.Tests\PlayOrder.Core.Tests.csproj -c Release
 ```
 
-预期 `31 passed, 0 failed`。
+预期 `38 passed, 0 failed`。
 
 ## 手动
 

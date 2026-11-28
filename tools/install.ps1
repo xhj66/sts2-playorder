@@ -1,19 +1,25 @@
-param(
+﻿param(
     [string]$Sts2Dir = "C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [string]$DotnetExe,
+    [string]$TempRoot
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$dotnet = Join-Path $root ".dotnet-sdk\dotnet.exe"
+if (-not $DotnetExe) { $DotnetExe = Join-Path $root ".dotnet-sdk\dotnet.exe" }
+if (-not $TempRoot) { $TempRoot = Join-Path $root ".tmp\build-temp" }
 
 if (-not $SkipBuild) {
-    if (-not (Test-Path $dotnet)) {
-        throw "找不到便携 .NET SDK：$dotnet。请先运行 node tools/fetch-dotnet.mjs 并解压到 .dotnet-sdk。"
+    if (-not (Test-Path $DotnetExe)) {
+        throw "找不到 .NET 9 SDK：$DotnetExe。请先运行 node tools/fetch-dotnet.mjs 并解压到 .dotnet-sdk，或用 -DotnetExe 指定。"
     }
+    New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
+    $env:TMP = $TempRoot
+    $env:TEMP = $TempRoot
     $env:DOTNET_CLI_HOME = Join-Path $root ".dotnet-home"
     $env:DOTNET_NOLOGO = "1"
-    & $dotnet build (Join-Path $root "src\PlayOrder\PlayOrder.csproj") -c Release --nologo
+    & $DotnetExe build (Join-Path $root "src\PlayOrder\PlayOrder.csproj") -c Release --nologo
     if ($LASTEXITCODE -ne 0) { throw "构建失败" }
 }
 
