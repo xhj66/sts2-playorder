@@ -50,7 +50,7 @@ $env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
 | F9 | 停止 |
 | F11 | 粘贴导入 |
 
-> 热键全部可在面板标题旁的「设置」里改；导出局面快照默认不绑热键（旧配置里的 F10 会自动清空）。
+> 热键全部可在面板标题旁的「设置」里修改
 
 ## 面板（F6）
 
@@ -75,20 +75,6 @@ $env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
 - `tests\PlayOrder.Core.Tests\` Core 自测；`tools\` 构建、部署与 SDK 下载脚本
 - `docs\plan-format.md` 牌序协议；`docs\testing.md` 测试清单；`docs\screenshots\` 历史验证截图（未跟踪）
 - `PROJECT.md` 项目档案；`任务记录\`、`决策记录\`、`测试记录\` 按需使用
-
-## 已知边界
-
-- 非卡牌抉择仍手动。
-- 多人：预选通过选牌 UI 点选；没有预选时暂停等手动；预选卡不在选项 → 报错停止并保留 UI。
-- 无安全轮数上限（按设计）；条件循环只在 F9、步骤失败、战斗结束停止。
-- 改 DLL 需重启游戏。
-
-## 新增（v2.1 语义，仍用 v2 schema）
-
-- 精准/模糊匹配：默认模糊；精准要求 uid、升级等级；单敌人目标可宽容、多敌人必须 combatId。
-- IF 条件分支：条件成立执行 then，否则 else；循环可含 IF，IF 不能嵌套 IF。
-- 指标新增 handCardCount、enemyAlive/Hittable、enemyDeathCount、enemyDiedThisTurn、enemyDeathCountThisTurn。
-- 敌人条件目标包含死亡/不可选中敌人，支持 combatId/slot 跟随复活。
 
 ## 从 CombatSolver 导入
 
