@@ -1,5 +1,5 @@
 # PlayOrder / 牌序执行器
-《杀戮尖塔 2》的出牌序列 mod。项目档案、约定与验证记录见 [PROJECT.md](PROJECT.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+《杀戮尖塔 2》的出牌序列 mod。牌序格式见 [docs/plan-format.md](docs/plan-format.md)，项目档案见 [PROJECT.md](PROJECT.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 核心功能
 
@@ -32,7 +32,16 @@ pwsh tools/install.ps1 -Sts2Dir "D:\SteamLibrary\steamapps\common\Slay the Spire
 
 通过 Steam 启动游戏；改 DLL 后必须重启游戏才生效。
 
-## 热键
+## 自测
+
+```powershell
+$env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
+.\.dotnet-sdk\dotnet.exe run --project tests\PlayOrder.Core.Tests\PlayOrder.Core.Tests.csproj -c Release
+```
+
+预期 `38 passed, 0 failed`；手动测试清单见 [docs/testing.md](docs/testing.md)。
+
+## 使用
 
 | 键 | 功能 |
 |---|---|
@@ -41,32 +50,10 @@ pwsh tools/install.ps1 -Sts2Dir "D:\SteamLibrary\steamapps\common\Slay the Spire
 | F9 | 停止 |
 | F11 | 粘贴导入 |
 
-> 热键全部可在面板标题旁的「设置」里修改
+热键可在面板标题旁的「设置」里改（留空 = 不绑定）。面板顶部是「方案」条（载入 / 保存 / 另存为 / 重命名 / 删除），右列是「执行 / 编辑步骤 / 导入」三张卡片；标题整行和方案条空白处都能拖动，边缘可缩放。
 
-## 面板（F6）
+## 数据与日志
 
-- 标题旁「设置」：改热键（留空 = 不绑定）、改出牌间隔（每步之间的等待毫秒）、单人选牌方式（UI 选牌 / 直接选牌，默认 UI）、复制牌序 JSON、导出局面快照、打开牌序 / 快照目录；Enter 保存、Esc 关闭，保存写入 `config.json` 且热键立即生效
-- 拖动：标题整行 + 方案条空白处都能按住拖动面板（按钮和输入框照常点击），边缘 / 四角可缩放
-- 顶部「方案」条：下拉载入、名称框、保存、另存为、重命名、删除；标题带 ● 表示与方案文件不一致
-- 删除是软删除：文件移到 `plans\_trash\`，需要时可手动拿回；清空前自动备份到同一目录
-- 右列三组卡片：「执行」（F7/F9 + 引擎状态）、「编辑步骤」、「导入」（导入文件 / 粘贴导入；检测到 CombatSolver 时才多出「从求解器导入」）
-- 导出局面快照 = 把当前战斗状态（手牌 / 牌堆 / 药水 / 敌人 / 能量）写成 JSON 给求解器或外部 AI 读，游戏内不消费，文件在 `%APPDATA%\SlayTheSpire2\PlayOrder\exports\`
-
-## 运行期数据目录
-
-- `%APPDATA%\SlayTheSpire2\PlayOrder\plan.json`
-- `plans\` 命名方案
-- `inbox\` 外部导入（自动载入最新）
-- `exports\handstate-latest.json` 快照
-- `logs\playorder.log`
-
-## 仓库结构
-
-- `src\PlayOrder\` 模组本体（UI / Game / IO）；`src\PlayOrder.Core\` 可测逻辑，编译进同一 DLL
-- `tests\PlayOrder.Core.Tests\` Core 自测；`tools\` 构建、部署与 SDK 下载脚本
-- `docs\plan-format.md` 牌序协议；`docs\testing.md` 测试清单；`docs\screenshots\` 历史验证截图（未跟踪）
-- `PROJECT.md` 项目档案；`任务记录\`、`决策记录\`、`测试记录\` 按需使用
-
-## 从 CombatSolver 导入
-
-检测到 CombatSolver mod 时，面板显示「从求解器导入」：列出 `combat-solver-routes` 缓存，预览后替换当前牌序。
+- `%APPDATA%\SlayTheSpire2\PlayOrder\plan.json` 当前牌序；`plans\` 命名方案（`_trash\` 为软删除与清空备份）
+- `inbox\` 外部导入，自动载入最新；`exports\` 局面快照
+- `logs\playorder.log` 运行日志
