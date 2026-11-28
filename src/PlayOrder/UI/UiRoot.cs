@@ -132,7 +132,14 @@ public sealed class PlayOrderRoot : CanvasLayer
         _panelHost.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_panelHost);
         _panelHost.SetInitialRect();
-        _panelHost.AttachMoveHandle(_panel.MoveHandle);
+        if (_panel.DragSurfaces.Count > 0)
+        {
+            foreach (var surface in _panel.DragSurfaces) _panelHost.AttachMoveHandle(surface);
+        }
+        else
+        {
+            _panelHost.AttachMoveHandle(_panel.MoveHandle);
+        }
         _panelHost.Visible = false;
 
         _toggle = new Button { Text = "牌序 (F6)" };

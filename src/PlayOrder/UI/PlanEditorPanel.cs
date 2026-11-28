@@ -62,6 +62,9 @@ public sealed class PlanEditorPanel : PanelContainer
     private readonly List<string> _colorValues = new();
 
     public Control MoveHandle { get; private set; } = null!;
+
+    /// <summary>可以按住拖动面板的空白区域：标题整行 + 方案条空白处（按钮自己会吃掉点击）。</summary>
+    public List<Control> DragSurfaces { get; } = new();
     private PlayOrderPlan _plan = new();
     private ulong _lastLiveMsec;
     private bool _suppress;
@@ -93,6 +96,7 @@ public sealed class PlanEditorPanel : PanelContainer
         header.MouseFilter = MouseFilterEnum.Stop;
         var titleLabel = Ui.Lbl("牌序执行器", 22);
         titleLabel.MouseFilter = MouseFilterEnum.Stop;
+        titleLabel.MouseDefaultCursorShape = CursorShape.Move;
         header.AddChild(titleLabel);
         _modeLabel = Ui.Lbl("", 14, new Color(0.7f, 0.8f, 1f));
         _modeLabel.MouseFilter = MouseFilterEnum.Ignore;
@@ -102,9 +106,14 @@ public sealed class PlanEditorPanel : PanelContainer
         header.AddChild(Ui.Btn("设置", OpenSettings, 28));
         header.AddChild(Ui.Btn("关闭 (Esc)", () => _root.ClosePanel(), 28));
         MoveHandle = titleLabel;
+        header.MouseDefaultCursorShape = CursorShape.Move;
+        DragSurfaces.Add(header);
 
         // ---------------- plan bar (file management, spans full width)
-        rootBox.AddChild(BuildPlanBar());
+        var planBar = BuildPlanBar();
+        rootBox.AddChild(planBar);
+        planBar.MouseDefaultCursorShape = CursorShape.Move;
+        DragSurfaces.Add(planBar);
 
         // ---------------- body
         var body = new HBoxContainer();
@@ -394,10 +403,12 @@ public sealed class PlanEditorPanel : PanelContainer
         card.AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.11f, 0.12f, 0.15f, 0.96f), 8, 1, new Color(0.32f, 0.38f, 0.48f, 0.7f)));
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 8);
+        row.MouseFilter = MouseFilterEnum.Pass;
         card.AddChild(row);
 
         _planCaption = Ui.Lbl("方案（未命名）", 13, new Color(0.62f, 0.7f, 0.82f));
         _planCaption.TooltipText = "当前牌序对应的方案文件；● 表示与文件不一致";
+        _planCaption.MouseFilter = MouseFilterEnum.Ignore;
         row.AddChild(_planCaption);
 
         _planCombo = new OptionButton { CustomMinimumSize = new Vector2(170, 30), SizeFlagsHorizontal = SizeFlags.ExpandFill };
