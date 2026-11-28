@@ -33,15 +33,6 @@ pwsh tools/install.ps1 -Sts2Dir "D:\SteamLibrary\steamapps\common\Slay the Spire
 
 通过 Steam 启动游戏；改 DLL 后必须重启游戏才生效。
 
-## 自测
-
-```powershell
-$env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
-.\.dotnet-sdk\dotnet.exe run --project tests\PlayOrder.Core.Tests\PlayOrder.Core.Tests.csproj -c Release
-```
-
-预期 `38 passed, 0 failed`；手动测试清单见 `docs\testing.md`。
-
 ## 热键
 
 | 键 | 功能 |
@@ -79,4 +70,4 @@ $env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
 
 ## 从 CombatSolver 导入
 
-检测到 CombatSolver mod 时，面板显示「从求解器导入」：列出 `combat-solver-routes` 缓存，预览后替换当前牌序。按回合生成 `IF turn == N`，卡牌按 `stateKey + occurrence + combatId` 精确匹配；`comment`/`note` 自动生成。
+检测到 CombatSolver mod 时，面板显示「从求解器导入」：列出 `combat-solver-routes` 缓存，预览后替换当前牌序。
