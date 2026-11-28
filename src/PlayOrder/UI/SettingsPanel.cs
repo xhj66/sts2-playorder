@@ -15,6 +15,7 @@ public sealed class SettingsPanel : Control
     private LineEdit _snapshot = null!;
     private LineEdit _paste = null!;
     private SpinBox _delay = null!;
+    private OptionButton _selection = null!;
     private Label _notice = null!;
 
     public SettingsPanel(PlayOrderRoot root, PlanEditorPanel owner)
@@ -76,6 +77,22 @@ public sealed class SettingsPanel : Control
         delayRow.AddChild(_delay);
         delayRow.AddChild(Ui.Lbl("每一步执行完后等待的时间", 12, new Color(0.6f, 0.66f, 0.74f)));
         box.AddChild(delayRow);
+
+        var selectionRow = new HBoxContainer();
+        selectionRow.AddThemeConstantOverride("separation", 8);
+        var selectionLabel = Ui.Lbl("单人选牌", 14);
+        selectionLabel.CustomMinimumSize = new Vector2(130, 0);
+        selectionRow.AddChild(selectionLabel);
+        _selection = new OptionButton { CustomMinimumSize = new Vector2(150, 0) };
+        _selection.AddItem("UI 选牌（默认）");
+        _selection.AddItem("直接选牌");
+        _selection.Selected = 0;
+        selectionRow.AddChild(_selection);
+        var selectionHint = Ui.Lbl("UI 选牌 = 走游戏原生选牌界面；直接选牌 = mod 内部直接返回选牌，不弹界面", 12, new Color(0.6f, 0.66f, 0.74f));
+        selectionHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        selectionHint.CustomMinimumSize = new Vector2(220, 0);
+        selectionRow.AddChild(selectionHint);
+        box.AddChild(selectionRow);
 
         box.AddChild(Ui.Lbl("牌序与快照", 13, new Color(0.62f, 0.7f, 0.82f)));
         var actions = new HFlowContainer();
@@ -145,6 +162,7 @@ public sealed class SettingsPanel : Control
         _snapshot.Text = _root.Config.Snapshot ?? "";
         _paste.Text = _root.Config.ImportClipboard ?? "";
         _delay.Value = _root.Config.StepDelayMs;
+        _selection.Selected = string.Equals(_root.Config.SelectionMode, "direct", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
         _notice.Text = "设置会写入 config.json，改热键立即生效。Enter 保存，Esc 关闭。";
         Visible = true;
     }
@@ -191,12 +209,13 @@ public sealed class SettingsPanel : Control
         config.Snapshot = snapshot;
         config.ImportClipboard = paste;
         config.StepDelayMs = (int)_delay.Value;
+        config.SelectionMode = _selection.Selected == 1 ? "direct" : "ui";
         config.Save();
 
         _root.RefreshHotkeyHints();
         _owner.RefreshAll();
-        ShowNotice($"已保存（面板 {OrNone(toggle)} / 执行 {OrNone(run)} / 停止 {OrNone(stop)} / 快照 {OrNone(snapshot)} / 粘贴 {OrNone(paste)}，间隔 {config.StepDelayMs} ms）。");
-        Log.Info($"设置已保存：toggle={toggle} run={run} stop={stop} snapshot={snapshot} paste={paste} delay={config.StepDelayMs}");
+        ShowNotice($"已保存（面板 {OrNone(toggle)} / 执行 {OrNone(run)} / 停止 {OrNone(stop)} / 快照 {OrNone(snapshot)} / 粘贴 {OrNone(paste)}，间隔 {config.StepDelayMs} ms，单人选牌 {(_selection.Selected == 1 ? "直接" : "UI")}）。");
+        Log.Info($"设置已保存：toggle={toggle} run={run} stop={stop} snapshot={snapshot} paste={paste} delay={config.StepDelayMs} selection={config.SelectionMode}");
     }
 
     private static string OrNone(string value) => string.IsNullOrWhiteSpace(value) ? "无" : value;

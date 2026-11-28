@@ -15,6 +15,9 @@ public sealed class PlayOrderConfig
     public int TurnTimeoutSec { get; set; } = 180;
     public int ChoiceTimeoutSec { get; set; } = 20;
 
+    /// <summary>单人选牌方式：ui = 走原生选牌界面（默认），direct = 走 ICardSelector 直接返回。</summary>
+    public string SelectionMode { get; set; } = "ui";
+
     public string FontFamily { get; set; } = "Microsoft YaHei UI";
 
     public bool AutoImportInbox { get; set; } = true;
@@ -95,6 +98,7 @@ public sealed class PlayOrderConfig
         if (ChoiceTimeoutSec < 0) ChoiceTimeoutSec = 0;
         if (ChoiceTimeoutSec > 300) ChoiceTimeoutSec = 300;
         if (InboxPollMs < 200) InboxPollMs = 200;
+        SelectionMode = string.Equals(SelectionMode, "direct", StringComparison.OrdinalIgnoreCase) ? "direct" : "ui";
     }
 }
 

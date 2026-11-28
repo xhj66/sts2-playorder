@@ -27,3 +27,4 @@ $env:DOTNET_CLI_HOME="$pwd\.dotnet-home"
 11. 快照：设置里点「导出局面快照」→ 状态栏显示文件名，`exports\` 出现新的 `handstate-*.json`。
 12. 设置：改「面板开关」热键 → Enter 保存 → 旧键失效、新键生效；改「出牌间隔」→ 保存后 `config.json` 里 `stepDelayMs` 变化。
 13. 设置：Esc 关闭浮层；关掉后「设置」按钮仍可再次打开（拖动手柄只剩标题文字）。
+14. 单人选牌方式：设置里切「UI 选牌 / 直接选牌」并保存 → `config.json` 的 `selectionMode` 变为 `ui` / `direct`；执行时日志打印 `选牌方式：…`。

@@ -67,6 +67,7 @@ public sealed class ChoiceAutomation
     public IReadOnlyList<CardModel>? TryConsumeNativeSelection(
         IReadOnlyList<CardModel> options, int minSelect, int maxSelect)
     {
+        if (!DirectMode) return null;
         if (_pending.Count == 0) return null;
         var result = new List<CardModel>();
         var target = Math.Max(0, Math.Min(Math.Max(minSelect, 1), Math.Max(maxSelect, 1)));
@@ -108,7 +109,14 @@ public sealed class ChoiceAutomation
         _completedScreens.Clear();
         _error = null;
         LastStatus = "";
+        Log.Info($"选牌方式：{(DirectMode ? "直接选牌（不打界面）" : "UI 选牌（原生界面）")}");
+        if (DirectMode) AttachSelector();
+        else DetachSelector();
     }
+
+    /// <summary>单人「直接选牌」：装 ICardSelector + 拦截牌库选择，不弹原生界面。</summary>
+    public bool DirectMode => !CombatAccess.IsMultiplayer &&
+        string.Equals(_config.SelectionMode, "direct", StringComparison.OrdinalIgnoreCase);
 
     public void Stop()
     {
@@ -204,7 +212,7 @@ public sealed class ChoiceAutomation
                     _handSelectedAt = 0;
                 }
             }
-            TickUi();
+            if (!DirectMode) TickUi();
         }
         catch (Exception ex)
         {
