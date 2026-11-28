@@ -65,7 +65,7 @@
 
 ## 验证记录
 
-- 最近一次编译时间：2026-11-28 02:36（`out\PlayOrder\PlayOrder.dll`，`wip-native-hand`）
+- 最近一次编译时间：2026-11-28 10:18（`out\PlayOrder\PlayOrder.dll`，`wip-native-hand`）；游戏内运行中的版本是 02:36 构建，本轮未重新部署
 - 最近一次运行验证时间：2026-11-28（游戏 0.114.0，`playorder.log` 持续写入）
 - 自动化自测：`tests\PlayOrder.Core.Tests`，2026-11-28 实测 `38 passed, 0 failed`
 - 仍需用户确认的内容：0.114.0 下选牌与执行是否仍符合预期；`wip-native-hand` 是否并入 `main`
