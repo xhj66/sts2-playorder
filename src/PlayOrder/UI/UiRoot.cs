@@ -232,6 +232,7 @@ public sealed class PlayOrderRoot : CanvasLayer
         if (_panelHost.Visible)
         {
             _panel?.RefreshAll();
+            _panel?.DumpLayout();
         }
     }
 

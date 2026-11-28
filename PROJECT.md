@@ -16,6 +16,7 @@
 
 - v2 牌序格式（`sts2.playorder/v2`）：严格预选、循环（次数 / 条件 AND-OR）、IF-else、指标求值、目标解析
 - 面板 UI：四栏布局、ItemList 点选卡牌、Shift 框选创建循环、循环头二次编辑、状态栏条件显示
+- 面板重排（2026-11-28）：顶部「方案」条（载入 / 保存 / 另存为 / 重命名 / 删除 + 脏标记 ●）、右列「执行 / 编辑步骤 / 导入导出」分组卡片；快照入口收进「更多」并补说明；删除改软删除到 `plans\_trash`，清空自动备份；状态消息不再被每秒刷新覆盖
 - 执行引擎：按步执行、动作/回合/选牌超时、安全停止（F9 / 战斗结束 / 步骤失败）、F10 快照导出、F11 剪贴板导入
 - 选牌：单人走 `ICardSelector` 预选；多人走原生 UI 点选并用 `NConfirmButton.ForceClick()` 确认；支持抽牌堆 / 弃牌堆 / 消耗堆作为选牌来源
 - CombatSolver 导入：按回合生成 `IF turn == N`，按 `stateKey + occurrence + combatId` 精确匹配
@@ -65,10 +66,10 @@
 
 ## 验证记录
 
-- 最近一次编译时间：2026-11-28 10:18（`out\PlayOrder\PlayOrder.dll`，`wip-native-hand`）；游戏内运行中的版本是 02:36 构建，本轮未重新部署
-- 最近一次运行验证时间：2026-11-28（游戏 0.114.0，`playorder.log` 持续写入）
+- 最近一次编译时间：2026-11-28 10:57（`out\PlayOrder\PlayOrder.dll`，`wip-native-hand`）
+- 最近一次运行验证时间：2026-11-28 11:00（游戏 0.114.0；面板重排后截图 `docs\screenshots\ui-planbar-2026-11-28.png`）
 - 自动化自测：`tests\PlayOrder.Core.Tests`，2026-11-28 实测 `38 passed, 0 failed`
-- 仍需用户确认的内容：0.114.0 下选牌与执行是否仍符合预期；`wip-native-hand` 是否并入 `main`
+- 仍需用户确认的内容：0.114.0 下选牌与执行是否仍符合预期；面板交互手感（保存 / 删除 / 重命名 / 覆盖确认）；`wip-native-hand` 是否并入 `main`
 
 ## 相关记录
 

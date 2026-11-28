@@ -58,8 +58,8 @@ public sealed class FloatingPanelHost : Control
     public void SetInitialRect()
     {
         var viewport = GetViewportRect().Size;
-        var width = Math.Min(1060, Math.Max(980, viewport.X - 80));
-        var height = Math.Min(660, Math.Max(560, viewport.Y - 100));
+        var width = Math.Min(1180, Math.Max(1000, viewport.X - 60));
+        var height = Math.Min(780, Math.Max(600, viewport.Y - 80));
         _panel.Position = new Vector2((viewport.X - width) / 2f, (viewport.Y - height) / 2f);
         _panel.Size = new Vector2(width, height);
         LayoutHandles();

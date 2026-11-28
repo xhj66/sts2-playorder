@@ -24,6 +24,24 @@ public sealed class PlanEditorPanel : PanelContainer
     private OptionButton _planCombo = null!;
     private OptionButton _planMode = null!;
     private LineEdit _planName = null!;
+    private Label _planCaption = null!;
+    private Button _saveAsButton = null!;
+    private Button _deleteButton = null!;
+    private Button _clearButton = null!;
+
+    private string? _currentPlanName;
+    private string _savedJson = "";
+    private string? _pendingKey;
+    private ulong _pendingUntil;
+    private Button? _pendingButton;
+    private string _pendingText = "";
+    private string? _notice;
+    private ulong _noticeUntil;
+    private VBoxContainer? _seqBox;
+    private ScrollContainer? _scroll;
+    private Control? _execCard;
+    private Control? _editCard;
+    private Control? _dataCard;
 
     private List<PlanStep>? _selList;
     private readonly List<DropZone> _dropZones = new();
@@ -52,7 +70,7 @@ public sealed class PlanEditorPanel : PanelContainer
         _plan = root.Store.Current;
 
         Theme = Ui.MakeTheme(root.Config.FontFamily);
-        CustomMinimumSize = new Vector2(840, 500);
+        CustomMinimumSize = new Vector2(860, 520);
         AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.07f, 0.08f, 0.10f, 0.97f), 10, 1, new Color(0.35f, 0.4f, 0.5f, 0.7f)));
 
         var margin = new MarginContainer();
@@ -82,6 +100,9 @@ public sealed class PlanEditorPanel : PanelContainer
         header.AddChild(Ui.Btn("关闭 (Esc)", () => _root.ClosePanel(), 28));
         MoveHandle = header;
 
+        // ---------------- plan bar (file management, spans full width)
+        rootBox.AddChild(BuildPlanBar());
+
         // ---------------- body
         var body = new HBoxContainer();
         body.AddThemeConstantOverride("separation", 12);
@@ -98,13 +119,12 @@ public sealed class PlanEditorPanel : PanelContainer
         footer.AddChild(Ui.Lbl("F6 开关 / F7 执行 / F9 停止 / F10 快照 / F11 剪贴板导入", 12, new Color(0.6f, 0.65f, 0.72f)));
         var spacer2 = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         footer.AddChild(spacer2);
-        _statusLabel = Ui.Lbl("空闲", 14, new Color(0.75f, 0.9f, 0.75f));
-        _statusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _statusLabel.CustomMinimumSize = new Vector2(420, 0);
-        footer.AddChild(_statusLabel);
+        footer.AddChild(Ui.Lbl("编辑即写入 plan.json；「保存」只更新当前方案文件", 12, new Color(0.5f, 0.56f, 0.64f)));
 
+        _savedJson = PlanSerializer.Serialize(_plan);
         RefreshFilters();
-        RefreshAll();    }
+        RefreshAll();
+    }
 
     private Control BuildBrowser()
     {
@@ -162,7 +182,7 @@ public sealed class PlanEditorPanel : PanelContainer
 
         _browserList.SizeFlagsVertical = SizeFlags.ExpandFill;
         _browserList.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _browserList.CustomMinimumSize = new Vector2(0, 520);
+        _browserList.CustomMinimumSize = new Vector2(0, 240);
         _browserList.AllowReselect = true;
         _browserList.MaxTextLines = 1;
         _browserList.ItemActivated += index =>
@@ -201,94 +221,362 @@ public sealed class PlanEditorPanel : PanelContainer
         };
         planModeRow.AddChild(_planMode);
 
+        _execCard = BuildExecGroup();
+        box.AddChild(_execCard);
+        _editCard = BuildEditGroup();
+        box.AddChild(_editCard);
+        _dataCard = BuildDataGroup();
+        box.AddChild(_dataCard);
+
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
-            CustomMinimumSize = new Vector2(0, 300),
+            CustomMinimumSize = new Vector2(0, 120),
         };
         box.AddChild(scroll);
+        _scroll = scroll;
 
         _seqList.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _seqList.AddThemeConstantOverride("separation", 4);
         scroll.AddChild(_seqList);
 
-        var addRow = new HBoxContainer();
-        addRow.AddThemeConstantOverride("separation", 6);
-        box.AddChild(addRow);
-        addRow.AddChild(Ui.Btn("＋ 结束回合", () =>
+        _seqBox = box;
+        return box;
+    }
+
+    public void DumpLayout()
+    {
+        Log.Info($"[layout] panel={Size}/{GetCombinedMinimumSize()} seqBox={_seqBox?.Size} exec={_execCard?.Size} edit={_editCard?.Size} data={_dataCard?.Size} scroll={_scroll?.Size} list={_seqList.Size} status={_statusLabel?.Size}");
+    }
+
+    private Control BuildEditGroup()
+    {
+        var card = Card("编辑步骤", out var content);
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", 6);
+        row.AddThemeConstantOverride("v_separation", 6);
+        content.AddChild(row);
+
+        row.AddChild(Ui.Btn("＋ 结束回合", () =>
         {
             _plan.Steps.Add(new PlanStep { EndTurn = true });
             Persist();
         }));
+        row.AddChild(Ui.Btn("＋ 注释", AddCommentStep));
+        row.AddChild(Ui.Btn("创建循环", CreateLoopFromSelection));
+        row.AddChild(Ui.Btn("创建条件分支", CreateIfFromSelection));
+        row.AddChild(Ui.Btn("开始选牌", OpenStartChoicesEditor));
 
-        addRow.AddChild(Ui.Btn("清空", () =>
+        _clearButton = Ui.Btn("清空", () => ConfirmThen("clear", _clearButton, "确认清空?", () =>
         {
+            _root.Store.BackupCurrent("clear");
             _plan.Steps.Clear();
             _selList = null;
             _selStart = _selEnd = -1;
             Persist();
-        }));
-        addRow.AddChild(Ui.Btn("创建循环", CreateLoopFromSelection));
-        addRow.AddChild(Ui.Btn("创建条件分支", CreateIfFromSelection));
-        addRow.AddChild(Ui.Btn("＋注释", AddCommentStep));
-        addRow.AddChild(Ui.Btn("开始选牌", OpenStartChoicesEditor));
-        if (HasCombatSolver()) addRow.AddChild(Ui.Btn("从求解器导入", OpenSolverImport));
+            Notify("已清空当前牌序（清空前已备份到 plans\\_trash）。");
+        }), 30);
+        _clearButton.TooltipText = "清空当前牌序；需连点两次确认，清空前自动备份";
+        row.AddChild(_clearButton);
 
-        var execRow = new HBoxContainer();
-        execRow.AddThemeConstantOverride("separation", 6);
-        box.AddChild(execRow);
-        execRow.AddChild(Ui.Btn("开始执行 (F7)", () =>
+        var hint = Ui.Lbl("Shift+点首尾框选，再点「创建循环」；循环 / IF 不能嵌套。", 12, new Color(0.62f, 0.68f, 0.76f));
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        hint.CustomMinimumSize = new Vector2(260, 0);
+        content.AddChild(hint);
+        return card;
+    }
+
+    private Control BuildExecGroup()
+    {
+        var card = Card("执行", out var content);
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", 8);
+        row.AddThemeConstantOverride("v_separation", 6);
+        content.AddChild(row);
+
+        var start = Ui.Btn("▶ 开始执行 (F7)", () =>
         {
             SyncPlanToStore();
             _root.StartPlan();
-        }, 34));
-        execRow.AddChild(Ui.Btn("停止 (F9)", () =>
-        {
-            _root.StopPlan();
-        }, 34));
-        execRow.AddChild(Ui.Btn("导出快照 (F10)", () =>
-        {
-            _root.ExportSnapshot();
-        }, 34));
+        }, 34);
+        Tone(start, new Color(0.16f, 0.42f, 0.24f, 0.95f), new Color(0.40f, 0.86f, 0.50f));
+        start.TooltipText = "把当前牌序交给引擎，从第 1 步开始执行";
+        row.AddChild(start);
 
-        // choice policy controls were removed in v2 (strict pre-selection only)
-        box.AddChild(Ui.Lbl("Shift+点击步骤首尾 = 框选连续区间，再点「创建循环」；循环体不支持嵌套。", 12, new Color(0.65f, 0.7f, 0.78f)));
+        var stop = Ui.Btn("■ 停止 (F9)", () => _root.StopPlan(), 34);
+        Tone(stop, new Color(0.44f, 0.17f, 0.19f, 0.95f), new Color(0.92f, 0.45f, 0.45f));
+        stop.TooltipText = "立即停止执行（循环只在 F9、步骤失败、战斗结束时停）";
+        row.AddChild(stop);
 
-        var ioRow = new HBoxContainer();
-        ioRow.AddThemeConstantOverride("separation", 6);
-        box.AddChild(ioRow);
-        ioRow.AddChild(Ui.Btn("导入文件…", OpenFileDialog));
-        ioRow.AddChild(Ui.Btn("粘贴导入 (F11)", () =>
-        {
-            _root.ImportClipboard();
-        }));
-        ioRow.AddChild(Ui.Btn("复制牌序 JSON", () =>
+        _statusLabel = Ui.Lbl("空闲", 14, new Color(0.75f, 0.9f, 0.75f));
+        _statusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _statusLabel.CustomMinimumSize = new Vector2(240, 0);
+        content.AddChild(_statusLabel);
+        return card;
+    }
+
+    private Control BuildDataGroup()
+    {
+        var card = Card("导入 / 导出", out var content);
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", 6);
+        row.AddThemeConstantOverride("v_separation", 6);
+        content.AddChild(row);
+
+        row.AddChild(Ui.Btn("导入文件…", OpenFileDialog));
+        row.AddChild(Ui.Btn("粘贴导入 (F11)", () => _root.ImportClipboard()));
+        row.AddChild(Ui.Btn("复制牌序 JSON", () =>
         {
             DisplayServer.ClipboardSet(PlanSerializer.Serialize(_plan));
-            _statusLabel.Text = "已复制牌序 JSON 到剪贴板。";
+            Notify("已复制牌序 JSON 到剪贴板。");
         }));
 
-        _planCombo = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _planCombo.ItemSelected += index => LoadNamed(_planCombo.GetItemText((int)index));
-        ioRow.AddChild(_planCombo);
-
-        var saveRow = new HBoxContainer();
-        saveRow.AddThemeConstantOverride("separation", 6);
-        box.AddChild(saveRow);
-        _planName = new LineEdit { PlaceholderText = "方案名（另存为）", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        saveRow.AddChild(_planName);
-        saveRow.AddChild(Ui.Btn("另存为", () =>
+        var more = new MenuButton { Text = "更多" };
+        more.TooltipText = "导出局面快照、从求解器导入、打开数据目录";
+        var popup = more.GetPopup();
+        popup.AddItem("导出局面快照 (F10)", 1);
+        popup.AddItem("从求解器导入", 2);
+        popup.AddSeparator();
+        popup.AddItem("打开数据目录", 3);
+        popup.AddItem("打开导出目录", 4);
+        popup.IdPressed += id =>
         {
-            var name = string.IsNullOrWhiteSpace(_planName.Text) ? "plan" : _planName.Text.Trim();
-            SyncPlanToStore();
-            _root.Store.SaveNamed(name);
-            RefreshPlanCombo();
-            _statusLabel.Text = $"已另存为：{name}";
-        }));
+            switch (id)
+            {
+                case 1:
+                    _root.ExportSnapshot();
+                    break;
+                case 2:
+                    if (HasCombatSolver()) OpenSolverImport();
+                    else Notify("没有检测到 CombatSolver，无法导入求解器路线。");
+                    break;
+                case 3:
+                    OpenFolder(PlayOrderPaths.Root);
+                    break;
+                case 4:
+                    OpenFolder(PlayOrderPaths.ExportsDir);
+                    break;
+            }
+        };
+        row.AddChild(more);
 
-        return box;
+        var hint = Ui.Lbl("快照 = 当前战斗状态 JSON（手牌 / 牌堆 / 敌人 / 药水），给求解器或外部 AI 读，存于 exports。", 12, new Color(0.6f, 0.66f, 0.74f));
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        hint.CustomMinimumSize = new Vector2(260, 0);
+        content.AddChild(hint);
+        return card;
+    }
+
+    private static PanelContainer Card(string title, out VBoxContainer content)
+    {
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.10f, 0.11f, 0.14f, 0.92f), 8, 1, new Color(0.28f, 0.33f, 0.42f, 0.55f)));
+        content = new VBoxContainer();
+        content.AddThemeConstantOverride("separation", 4);
+        content.AddChild(Ui.Lbl(title, 12, new Color(0.55f, 0.62f, 0.72f)));
+        card.AddChild(content);
+        return card;
+    }
+
+    private static void Tone(Button button, Color background, Color border)
+    {
+        button.AddThemeStyleboxOverride("normal", Ui.Box(background, 6, 1, border));
+        button.AddThemeStyleboxOverride("hover", Ui.Box(background.Lightened(0.08f), 6, 1, border));
+        button.AddThemeStyleboxOverride("pressed", Ui.Box(background.Darkened(0.12f), 6, 1, border));
+        button.AddThemeColorOverride("font_color", new Color(0.94f, 0.97f, 0.95f));
+    }
+
+    private Control BuildPlanBar()
+    {
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", Ui.Box(new Color(0.11f, 0.12f, 0.15f, 0.96f), 8, 1, new Color(0.32f, 0.38f, 0.48f, 0.7f)));
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        card.AddChild(row);
+
+        _planCaption = Ui.Lbl("方案（未命名）", 13, new Color(0.62f, 0.7f, 0.82f));
+        _planCaption.TooltipText = "当前牌序对应的方案文件；● 表示与文件不一致";
+        row.AddChild(_planCaption);
+
+        _planCombo = new OptionButton { CustomMinimumSize = new Vector2(170, 30), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _planCombo.TooltipText = "载入已保存的方案（plans 目录）";
+        _planCombo.ItemSelected += index => LoadNamed(_planCombo.GetItemText((int)index));
+        row.AddChild(_planCombo);
+
+        _planName = new LineEdit
+        {
+            PlaceholderText = "方案名",
+            CustomMinimumSize = new Vector2(150, 0),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        _planName.TooltipText = "另存为 / 重命名使用的文件名（不含 .json）";
+        row.AddChild(_planName);
+
+        var save = Ui.Btn("保存", SaveToCurrent, 30);
+        save.TooltipText = "把当前牌序写回当前方案文件；没有当前方案时按「名称」另存为";
+        row.AddChild(save);
+
+        _saveAsButton = Ui.Btn("另存为", SaveAsNew, 30);
+        _saveAsButton.TooltipText = "用「名称」里的名字存成新方案；同名会要求再点一次覆盖";
+        row.AddChild(_saveAsButton);
+
+        row.AddChild(Ui.Btn("重命名", RenameCurrent, 30));
+        _deleteButton = Ui.Btn("删除", () => ConfirmThen("delete", _deleteButton, "确认删除?", DeleteCurrentPlan), 30);
+        _deleteButton.TooltipText = "删除当前方案文件（需连点两次；当前牌序不会丢）";
+        row.AddChild(_deleteButton);
+
+        return card;
+    }
+
+    // ------------------------------------------------------------------ plan files
+
+    private void SaveToCurrent()
+    {
+        if (string.IsNullOrWhiteSpace(_currentPlanName))
+        {
+            SaveAsNew();
+            return;
+        }
+        WriteNamed(_currentPlanName, "已保存到");
+    }
+
+    private void SaveAsNew()
+    {
+        var name = (_planName.Text ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(name)) name = _currentPlanName ?? "";
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Notify("先在「名称」里输入方案名，再点「保存」或「另存为」。");
+            _planName.GrabFocus();
+            return;
+        }
+        if (_root.Store.ExistsNamed(name))
+        {
+            ConfirmThen("overwrite", _saveAsButton, "覆盖 " + name + "?", () => WriteNamed(name, "已覆盖"));
+            return;
+        }
+        WriteNamed(name, "已另存为");
+    }
+
+    private void WriteNamed(string name, string verb)
+    {
+        SyncPlanToStore();
+        if (!_root.Store.SaveNamed(name, out var storedName, out var error))
+        {
+            Notify("保存失败：" + error);
+            return;
+        }
+        _currentPlanName = storedName;
+        _savedJson = PlanSerializer.Serialize(_plan);
+        _planName.Text = storedName;
+        RefreshPlanCombo();
+        RefreshStatus();
+        Notify($"{verb}：{storedName}.json（{_root.Store.PlansDir}）");
+    }
+
+    private void RenameCurrent()
+    {
+        var target = (_planName.Text ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(_currentPlanName))
+        {
+            Notify("当前没有已保存的方案；先在「名称」里输入名字再点「另存为」。");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(target) || target == _currentPlanName)
+        {
+            Notify("在「名称」里输入新名字，再点「重命名」。");
+            return;
+        }
+        if (_root.Store.ExistsNamed(target))
+        {
+            Notify($"已经有同名方案：{target}");
+            return;
+        }
+        if (!_root.Store.RenameNamed(_currentPlanName, target, out var error))
+        {
+            Notify("重命名失败：" + error);
+            return;
+        }
+        _currentPlanName = target;
+        RefreshPlanCombo();
+        RefreshStatus();
+        Notify($"已重命名为：{target}.json");
+    }
+
+    private void DeleteCurrentPlan()
+    {
+        if (string.IsNullOrWhiteSpace(_currentPlanName))
+        {
+            Notify("当前没有选中已保存的方案。");
+            return;
+        }
+        var name = _currentPlanName;
+        if (!_root.Store.DeleteNamed(name, out var error))
+        {
+            Notify("删除失败：" + error);
+            return;
+        }
+        _currentPlanName = null;
+        _savedJson = PlanSerializer.Serialize(_plan);
+        RefreshPlanCombo();
+        RefreshStatus();
+        Notify($"已删除方案：{name}.json（已移入 plans\\_trash，可手动恢复）");
+    }
+
+    private void OpenFolder(string path)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(path);
+            OS.ShellOpen(path);
+        }
+        catch (Exception ex)
+        {
+            Notify("打开目录失败：" + ex.Message);
+        }
+    }
+
+    private void ConfirmThen(string key, Button button, string confirmText, Action action)
+    {
+        var now = Time.GetTicksMsec();
+        if (_pendingKey == key && now <= _pendingUntil)
+        {
+            CancelConfirm();
+            action();
+            return;
+        }
+        CancelConfirm();
+        _pendingKey = key;
+        _pendingUntil = now + 3000;
+        _pendingButton = button;
+        _pendingText = button.Text;
+        button.Text = confirmText;
+        Notify(confirmText + "（3 秒内再点一次确认）");
+    }
+
+    private void CancelConfirm()
+    {
+        if (_pendingButton != null && IsInstanceValid(_pendingButton)) _pendingButton.Text = _pendingText;
+        _pendingButton = null;
+        _pendingKey = null;
+    }
+
+    private void TickConfirm()
+    {
+        if (_pendingKey == null) return;
+        if (Time.GetTicksMsec() > _pendingUntil) CancelConfirm();
+    }
+
+    private bool IsDirty() => PlanSerializer.Serialize(_plan) != _savedJson;
+
+    private void UpdatePlanCaption()
+    {
+        if (_planCaption == null) return;
+        var name = string.IsNullOrWhiteSpace(_currentPlanName) ? "（未命名）" : _currentPlanName;
+        _planCaption.Text = "方案 " + name + (IsDirty() ? " ●" : "");
+        _planCaption.AddThemeColorOverride("font_color", IsDirty() ? new Color(0.95f, 0.82f, 0.45f) : new Color(0.62f, 0.7f, 0.82f));
     }
 
     // ------------------------------------------------------------------ data
@@ -305,6 +593,7 @@ public sealed class PlanEditorPanel : PanelContainer
         RefreshSequence();
         RefreshPlanCombo();
         RefreshStatus();
+        UpdatePlanCaption();
     }
 
     public void RefreshStatus()
@@ -323,34 +612,42 @@ public sealed class PlanEditorPanel : PanelContainer
         var loop = engine.LoopRound > 0
             ? (engine.LoopTotal > 0 ? $" · 循环 {engine.LoopRound}/{engine.LoopTotal}" : $" · 循环 {engine.LoopRound}/∞")
             : "";
-        _statusLabel.Text = engine.Status + step + loop + (engine.LastError != null ? "\n" + engine.LastError : "");
+        var text = engine.Status + step + loop + (engine.LastError != null ? "\n" + engine.LastError : "");
         if (!string.IsNullOrWhiteSpace(engine.LoopConditionText))
         {
-            _statusLabel.Text += "\n" + engine.LoopConditionText;
+            text += "\n" + engine.LoopConditionText;
         }
-        _statusLabel.AddThemeColorOverride("font_color", color);
-        _statusLabel.Text = _statusLabel.Text.Replace("\n\n", "\n");
         if (!string.IsNullOrWhiteSpace(_root.Choice.LastStatus))
         {
-            _statusLabel.Text += "\n" + _root.Choice.LastStatus;
+            text += "\n" + _root.Choice.LastStatus;
         }
+        text = text.Replace("\n\n", "\n");
+        if (_notice != null)
+        {
+            if (Time.GetTicksMsec() > _noticeUntil) _notice = null;
+            else text = _notice + "\n" + text;
+        }
+        _statusLabel.Text = text;
+        _statusLabel.AddThemeColorOverride("font_color", color);
     }
 
     public void GrabSearchFocus() => _search.GrabFocus();
 
     public void OnPlanImported(string message)
     {
-        _statusLabel.Text = message;
+        Notify(message);
         RefreshAll();
     }
 
     public void TickLive()
     {
         TickDrag();
+        TickConfirm();
         var now = Time.GetTicksMsec();
         if (now - _lastLiveMsec < 500) return;
         _lastLiveMsec = now;
         RefreshStatus();
+        UpdatePlanCaption();
         if (_source.Selected == 0 && !_root.Engine.IsRunning)
         {
             RefreshBrowser();
@@ -630,12 +927,12 @@ public sealed class PlanEditorPanel : PanelContainer
             step.UpgradeLevel = entry.Card?.CurrentUpgradeLevel ?? 0;
             if (entry.RequiresTarget && CombatAccess.AliveEnemies.Count > 1)
             {
-                _statusLabel.Text = $"已加入「{entry.Card?.Title ?? entry.CardId}」：多敌人战斗，请在右侧为它选择目标。";
+                Notify($"已加入「{entry.Card?.Title ?? entry.CardId}」：多敌人战斗，请在右侧为它选择目标。");
             }
         }
 
         _plan.Steps.Add(step);
-        _statusLabel.Text = $"已加入第 {_plan.Steps.Count} 步。需要选牌时点该行的「选牌」按钮。";
+        Notify($"已加入第 {_plan.Steps.Count} 步。需要选牌时点该行的「选牌」按钮。");
         Persist();
     }
 
@@ -868,7 +1165,7 @@ public sealed class PlanEditorPanel : PanelContainer
     {
         if (_selList == null || !ReferenceEquals(_selList, _plan.Steps) || _selStart < 0)
         {
-            _statusLabel.Text = "先 Shift+点击步骤首尾选一个连续区间。";
+            Notify("先 Shift+点击步骤首尾选一个连续区间。");
             return;
         }
 
@@ -880,7 +1177,7 @@ public sealed class PlanEditorPanel : PanelContainer
         {
             if (_plan.Steps[i].Loop != null)
             {
-                _statusLabel.Text = "选中的区间里有循环，不能嵌套循环。";
+                Notify("选中的区间里有循环，不能嵌套循环。");
                 return;
             }
         }
@@ -892,7 +1189,7 @@ public sealed class PlanEditorPanel : PanelContainer
             Loop = new LoopSpec { Mode = "count", Count = 10, Steps = body },
         });
         _selStart = _selEnd = -1;
-        _statusLabel.Text = "已创建循环：默认 10 次，点循环上的「编辑」改条件。";
+        Notify("已创建循环：默认 10 次，点循环上的「编辑」改条件。");
         Persist();
     }
 
@@ -926,7 +1223,7 @@ public sealed class PlanEditorPanel : PanelContainer
         _root.AddChild(editor);
         editor.Saved += () =>
         {
-            _statusLabel.Text = "循环已更新。";
+            Notify("循环已更新。");
             Persist();
         };
     }
@@ -1009,7 +1306,7 @@ public sealed class PlanEditorPanel : PanelContainer
     {
         if (_selList == null || !ReferenceEquals(_selList, _plan.Steps) || _selStart < 0)
         {
-            _statusLabel.Text = "先 Shift+点击步骤首尾选一个连续区间。";
+            Notify("先 Shift+点击步骤首尾选一个连续区间。");
             return;
         }
 
@@ -1020,7 +1317,7 @@ public sealed class PlanEditorPanel : PanelContainer
         {
             if (_plan.Steps[i].If != null)
             {
-                _statusLabel.Text = "选中的区间里有 IF，不能嵌套 IF。";
+                Notify("选中的区间里有 IF，不能嵌套 IF。");
                 return;
             }
         }
@@ -1045,7 +1342,7 @@ public sealed class PlanEditorPanel : PanelContainer
             },
         });
         _selStart = _selEnd = -1;
-        _statusLabel.Text = "已创建 IF：点「编辑条件」改条件，点「添加 ELSE」加否则分支。";
+        Notify("已创建 IF：点「编辑条件」改条件，点「添加 ELSE」加否则分支。");
         Persist();
     }
 
@@ -1105,7 +1402,7 @@ public sealed class PlanEditorPanel : PanelContainer
         editor.Saved += () =>
         {
             ifSpec.Conditions = tmp.Conditions;
-            _statusLabel.Text = "IF 条件已更新。";
+            Notify("IF 条件已更新。");
             Persist();
         };
     }
@@ -1113,7 +1410,7 @@ public sealed class PlanEditorPanel : PanelContainer
     {
         if (_selList == null || !ReferenceEquals(_selList, _plan.Steps) || _selStart < 0)
         {
-            _statusLabel.Text = "先在顶层 Shift+点击选中要移入的连续步骤。";
+            Notify("先在顶层 Shift+点击选中要移入的连续步骤。");
             return;
         }
         var start = Math.Min(_selStart, _selEnd);
@@ -1122,19 +1419,19 @@ public sealed class PlanEditorPanel : PanelContainer
         var moving = _plan.Steps.GetRange(start, end - start + 1);
         if (moving.Any(s => IsDescendant(s, target)))
         {
-            _statusLabel.Text = "不能把容器移进它自己的内部。";
+            Notify("不能把容器移进它自己的内部。");
             return;
         }
         if (moving.Any(s => s.Loop != null) && ListInsideLoop(_plan.Steps, target) ||
             moving.Any(s => s.If != null) && ListInsideIf(_plan.Steps, target))
         {
-            _statusLabel.Text = "循环不能嵌套循环，IF 不能嵌套 IF。";
+            Notify("循环不能嵌套循环，IF 不能嵌套 IF。");
             return;
         }
         _plan.Steps.RemoveRange(start, moving.Count);
         target.AddRange(moving);
         _selStart = _selEnd = -1;
-        _statusLabel.Text = "已移入容器。";
+        Notify("已移入容器。");
         Persist();
     }
 
@@ -1144,7 +1441,7 @@ public sealed class PlanEditorPanel : PanelContainer
         if (parent == null || ReferenceEquals(parent, _plan.Steps)) return;
         parent.Remove(step);
         _plan.Steps.Add(step);
-        _statusLabel.Text = "已移出到顶层。";
+        Notify("已移出到顶层。");
         Persist();
     }
 
@@ -1284,7 +1581,7 @@ public sealed class PlanEditorPanel : PanelContainer
         Log.Info($"drop can={can}");
         if (!can)
         {
-            _statusLabel.Text = "不能把循环放进循环体、不能把 IF 放进 IF 分支、也不能把容器放进自己内部。";
+            Notify("不能把循环放进循环体、不能把 IF 放进 IF 分支、也不能把容器放进自己内部。");
             return;
         }
 
@@ -1301,12 +1598,12 @@ public sealed class PlanEditorPanel : PanelContainer
 
         if (srcList.Count == 1 && IsLoopBody(srcList))
         {
-            _statusLabel.Text = "循环体不能为空；请先往循环里放别的步骤。";
+            Notify("循环体不能为空；请先往循环里放别的步骤。");
             return;
         }
         if (srcList.Count == 1 && IsIfThen(srcList))
         {
-            _statusLabel.Text = "IF 的 THEN 不能为空；请先往 THEN 里放别的步骤。";
+            Notify("IF 的 THEN 不能为空；请先往 THEN 里放别的步骤。");
             return;
         }
         var sameList = ReferenceEquals(srcList, target.Steps);
@@ -1315,7 +1612,7 @@ public sealed class PlanEditorPanel : PanelContainer
         if (sameList && insert > sourceIndex) insert--;
         insert = Math.Clamp(insert, 0, target.Steps.Count);
         target.Steps.Insert(insert, step);
-        _statusLabel.Text = "已移动步骤。";
+        Notify("已移动步骤。");
         Persist();
     }
 
@@ -1514,10 +1811,20 @@ public sealed class PlanEditorPanel : PanelContainer
         try
         {
             _planCombo.Clear();
+            _planCombo.AddItem("（未选择）");
             foreach (var name in _root.Store.ListNamed())
             {
                 _planCombo.AddItem(name);
             }
+            var index = 0;
+            if (!string.IsNullOrWhiteSpace(_currentPlanName))
+            {
+                for (var i = 0; i < _planCombo.ItemCount; i++)
+                {
+                    if (_planCombo.GetItemText(i) == _currentPlanName) { index = i; break; }
+                }
+            }
+            _planCombo.Select(index);
         }
         catch
         {
@@ -1527,17 +1834,31 @@ public sealed class PlanEditorPanel : PanelContainer
 
     private void LoadNamed(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return;
+        if (string.IsNullOrWhiteSpace(name) || name == "（未选择）") return;
+        var dirty = IsDirty();
+        var previous = _currentPlanName;
         if (_root.Store.LoadNamed(name, out var error))
         {
             _plan = _root.Store.Current;
+            _currentPlanName = name;
+            _savedJson = PlanSerializer.Serialize(_plan);
+            _planName.Text = name;
             RefreshAll();
-            _statusLabel.Text = $"已载入方案：{name}";
+            Notify(dirty
+                ? $"已载入方案：{name}（{previous ?? "未命名"} 的未保存改动已丢弃）"
+                : $"已载入方案：{name}");
         }
         else
         {
-            _statusLabel.Text = "载入失败：" + error;
+            Notify("载入失败：" + error);
         }
+    }
+
+    private void Notify(string message, double seconds = 5)
+    {
+        _notice = message;
+        _noticeUntil = Time.GetTicksMsec() + (ulong)(seconds * 1000);
+        if (_statusLabel != null) _statusLabel.Text = message;
     }
 
     private void OpenFileDialog()
@@ -1557,11 +1878,11 @@ public sealed class PlanEditorPanel : PanelContainer
             {
                 _plan = _root.Store.Current;
                 RefreshAll();
-                _statusLabel.Text = "已导入：" + Path.GetFileName(path);
+                Notify("已导入：" + Path.GetFileName(path));
             }
             else
             {
-                _statusLabel.Text = "导入失败：" + error;
+                Notify("导入失败：" + error);
             }
             dialog.QueueFree();
         };
@@ -1584,42 +1905,3 @@ public sealed class PlanEditorPanel : PanelContainer
         public bool CanPlay = true;
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

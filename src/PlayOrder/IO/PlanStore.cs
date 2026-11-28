@@ -126,19 +126,113 @@ public sealed class PlanStore
         }
     }
 
-    public void SaveNamed(string name)
+    public string PlansDir => PlayOrderPaths.PlansDir;
+
+    public bool SaveNamed(string name, out string storedName, out string error)
     {
+        error = "";
+        storedName = SafeName(name);
         try
         {
             Directory.CreateDirectory(PlayOrderPaths.PlansDir);
-            var safe = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
-            if (string.IsNullOrWhiteSpace(safe)) safe = "plan";
-            File.WriteAllText(Path.Combine(PlayOrderPaths.PlansDir, safe + ".json"), PlanSerializer.Serialize(Current));
+            File.WriteAllText(Path.Combine(PlayOrderPaths.PlansDir, storedName + ".json"), PlanSerializer.Serialize(Current));
+            return true;
         }
         catch (Exception ex)
         {
+            error = ex.Message;
             Log.Warn($"另存为失败：{ex.Message}");
+            return false;
         }
+    }
+
+    public bool ExistsNamed(string name) => File.Exists(NamedPath(name));
+
+    public bool DeleteNamed(string name, out string error)
+    {
+        error = "";
+        try
+        {
+            var path = NamedPath(name);
+            if (!File.Exists(path))
+            {
+                error = "文件不存在";
+                return false;
+            }
+            // 软删除：移到 plans\_trash\，误删可以手动拿回来
+            var trash = Path.Combine(PlayOrderPaths.PlansDir, "_trash");
+            Directory.CreateDirectory(trash);
+            var target = Path.Combine(trash, $"{Path.GetFileNameWithoutExtension(path)}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.Move(path, target, overwrite: true);
+            Log.Info($"删除方案（已移入 _trash）：{path} -> {target}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Log.Warn($"删除方案失败：{ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>清空/覆盖前把当前 plan.json 备份到 plans\_trash\。</summary>
+    public string? BackupCurrent(string reason)
+    {
+        try
+        {
+            if (!File.Exists(PlayOrderPaths.PlanPath)) return null;
+            var trash = Path.Combine(PlayOrderPaths.PlansDir, "_trash");
+            Directory.CreateDirectory(trash);
+            var target = Path.Combine(trash, $"plan-{reason}-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.Copy(PlayOrderPaths.PlanPath, target, overwrite: true);
+            Log.Info($"已备份当前牌序：{target}");
+            return target;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"备份当前牌序失败：{ex.Message}");
+            return null;
+        }
+    }
+
+    public bool RenameNamed(string oldName, string newName, out string error)
+    {
+        error = "";
+        try
+        {
+            var from = NamedPath(oldName);
+            var to = NamedPath(newName);
+            if (!File.Exists(from))
+            {
+                error = "原方案文件不存在";
+                return false;
+            }
+            if (File.Exists(to))
+            {
+                error = "目标方案已存在";
+                return false;
+            }
+            File.Move(from, to);
+            Log.Info($"重命名方案：{from} -> {to}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Log.Warn($"重命名方案失败：{ex.Message}");
+            return false;
+        }
+    }
+
+    private static string NamedPath(string name) =>
+        Path.Combine(PlayOrderPaths.PlansDir, SafeName(name) + ".json");
+
+    private static string SafeName(string name)
+    {
+        var file = Path.GetFileName((name ?? "").Trim());
+        var cleaned = string.Join("_", file.Split(Path.GetInvalidFileNameChars())).Trim();
+        if (string.IsNullOrWhiteSpace(cleaned) || cleaned is "." or "..") cleaned = "plan";
+        return cleaned;
     }
 
     public IReadOnlyList<string> ListNamed()
